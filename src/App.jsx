@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import Header from './components/Header';
-import Hero from './components/Hero';
 import DeliveryStrip from './components/DeliveryStrip';
-import CategoryNavStrip from './components/CategoryNavStrip';
 import CategoryGrid from './components/CategoryGrid';
 import PromoCarousel from './components/PromoCarousel';
 import ProductSection from './components/ProductSection';
@@ -15,19 +14,33 @@ import AppDownloadAndTestimonials from './components/AppDownloadAndTestimonials'
 import Footer from './components/Footer';
 import SplashScreen from './components/SplashScreen';
 import LocationModal from './components/LocationModal';
-import LoginModal from './components/LoginModal';
 import OrderSuccessModal from './components/OrderSuccessModal';
 import Toast from './components/Toast';
 import ScrollProgress from './components/ScrollProgress';
 import MobileBottomNav from './components/MobileBottomNav';
+import FloatingWhatsAppButton from './components/FloatingWhatsAppButton';
 import useIsMobile from './hooks/useIsMobile';
 import { PRODUCTS } from './data/products';
 import { ShoppingBag, ArrowRight } from 'lucide-react';
+import { SITE_CONFIG, formatPrice } from './config/siteConfig';
+
+// Page Views
+import TrackOrderPage from './pages/TrackOrderPage';
+import MyOrdersPage from './pages/MyOrdersPage';
+import AdminPage from './pages/AdminPage';
+import ContactPage from './pages/ContactPage';
+import PolicyPage from './pages/PolicyPage';
+import ProductDetailPage from './pages/ProductDetailPage';
 
 export default function App() {
-  const [showSplash, setShowSplash] = useState(true);
+  const routerLocation = useLocation();
+  const navigate = useNavigate();
+
+  const [showSplash, setShowSplash] = useState(() => {
+    // Show splash only on root path on first entry
+    return window.location.pathname === '/' || window.location.pathname === '';
+  });
   const [isLocationOpen, setIsLocationOpen] = useState(false);
-  const [isLoginOpen, setIsLoginOpen] = useState(false);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isOrderSuccessOpen, setIsOrderSuccessOpen] = useState(false);
   const [lastOrderData, setLastOrderData] = useState(null);
@@ -37,7 +50,7 @@ export default function App() {
   const [quickViewProduct, setQuickViewProduct] = useState(null);
   const [isQuickViewOpen, setIsQuickViewOpen] = useState(false);
 
-  // User state
+  // User state persisted to localStorage
   const [user, setUser] = useState(() => {
     try {
       const saved = localStorage.getItem('jd_bazar_user');
@@ -47,29 +60,68 @@ export default function App() {
     }
   });
 
-  // Location state
+  // Location state: Taranagar 331304 by default
   const [location, setLocation] = useState(() => {
     try {
       const saved = localStorage.getItem('jd_bazar_location');
-      return saved ? JSON.parse(saved) : {
-        name: "Connaught Place, New Delhi",
-        sub: "Near Rajiv Chowk Metro, Delhi - 110001",
-        time: "8 mins"
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        // Clean out legacy Connaught Place if present in localStorage
+        if (parsed.name && parsed.name.includes("Connaught")) {
+          return {
+            name: SITE_CONFIG.defaultLocation.display,
+            sub: `${SITE_CONFIG.defaultLocation.locality}, ${SITE_CONFIG.defaultLocation.pincode}`,
+            time: "Express",
+            city: SITE_CONFIG.defaultLocation.city,
+            pincode: SITE_CONFIG.defaultLocation.pincode
+          };
+        }
+        return parsed;
+      }
+      return {
+        name: SITE_CONFIG.defaultLocation.display,
+        sub: `${SITE_CONFIG.defaultLocation.locality}, ${SITE_CONFIG.defaultLocation.pincode}`,
+        time: "Express",
+        city: SITE_CONFIG.defaultLocation.city,
+        pincode: SITE_CONFIG.defaultLocation.pincode
       };
     } catch {
       return {
-        name: "Connaught Place, New Delhi",
-        sub: "Near Rajiv Chowk Metro, Delhi - 110001",
-        time: "8 mins"
+        name: SITE_CONFIG.defaultLocation.display,
+        sub: `${SITE_CONFIG.defaultLocation.locality}, ${SITE_CONFIG.defaultLocation.pincode}`,
+        time: "Express",
+        city: SITE_CONFIG.defaultLocation.city,
+        pincode: SITE_CONFIG.defaultLocation.pincode
       };
     }
   });
 
-  // Cart state persisted to localStorage
+  // Cart state persisted to localStorage (defensively sanitized)
   const [cart, setCart] = useState(() => {
     try {
       const saved = localStorage.getItem('jd_bazar_cart');
-      return saved ? JSON.parse(saved) : {};
+      if (!saved) return {};
+      const parsed = JSON.parse(saved);
+      const cleanCart = {};
+      Object.entries(parsed).forEach(([key, item]) => {
+        if (!item) return;
+        const defaultVar = item.variants && item.variants.length > 0 ? item.variants[0] : {};
+        const price = Number(item.price ?? defaultVar.price ?? 0);
+        const mrp = Number(item.mrp ?? defaultVar.mrp ?? price);
+        const qty = Number(item.quantity) || 0;
+        if (qty > 0 && price > 0) {
+          cleanCart[key] = {
+            ...item,
+            id: key,
+            productId: item.productId || item.id,
+            unit: item.unit || defaultVar.unit || "1 unit",
+            price,
+            mrp,
+            quantity: qty,
+          };
+        }
+      });
+      return cleanCart;
     } catch {
       return {};
     }
@@ -86,22 +138,33 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('home');
   const isMobile = useIsMobile();
 
-  // Sync to localStorage
+  // Sync state to localStorage
   useEffect(() => {
-    localStorage.setItem('jd_bazar_cart', JSON.stringify(cart));
+    try {
+      localStorage.setItem('jd_bazar_cart', JSON.stringify(cart));
+    } catch (e) {}
   }, [cart]);
 
   useEffect(() => {
     if (user) {
-      localStorage.setItem('jd_bazar_user', JSON.stringify(user));
+      try {
+        localStorage.setItem('jd_bazar_user', JSON.stringify(user));
+      } catch (e) {}
     }
   }, [user]);
 
   useEffect(() => {
     if (location) {
-      localStorage.setItem('jd_bazar_location', JSON.stringify(location));
+      try {
+        localStorage.setItem('jd_bazar_location', JSON.stringify(location));
+      } catch (e) {}
     }
   }, [location]);
+
+  // Scroll to top on route navigation
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [routerLocation.pathname]);
 
   // Toast trigger helper
   const showToast = (title, message, type = 'general') => {
@@ -112,37 +175,56 @@ export default function App() {
     }, 3000);
   };
 
-  // Cart calculations
-  const cartItems = Object.values(cart);
-  const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
-  const cartTotal = cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  // Cart calculations with guaranteed numbers
+  const cartItems = Object.values(cart).filter(item => (Number(item?.quantity) || 0) > 0);
+  const cartCount = cartItems.reduce((sum, item) => sum + (Number(item.quantity) || 0), 0);
+  const cartTotal = cartItems.reduce((sum, item) => {
+    const p = Number(item.price ?? item.variants?.[0]?.price ?? 0);
+    const q = Number(item.quantity) || 0;
+    return sum + p * q;
+  }, 0);
 
   // Cart handlers
   const handleAddToCart = (product) => {
-    setCart((prev) => ({
-      ...prev,
-      [product.id]: {
-        ...product,
-        quantity: (prev[product.id]?.quantity || 0) + 1,
-      },
-    }));
-    // On phones the floating "View Basket" pill already confirms the add — no toast, like a real app
+    const defaultVariant = product.variants && product.variants.length > 0 ? product.variants[0] : {};
+    const unit = product.unit || defaultVariant.unit || product.weight || "1 unit";
+    const price = Number(product.price ?? defaultVariant.price ?? 0);
+    const mrp = Number(product.mrp ?? defaultVariant.mrp ?? price);
+    const key = product.cartKey || (unit ? `${product.id}_${unit}` : product.id);
+
+    setCart((prev) => {
+      const existing = prev[key];
+      const prevQty = Number(existing?.quantity) || 0;
+      return {
+        ...prev,
+        [key]: {
+          ...product,
+          id: key,
+          productId: product.productId || product.id,
+          unit,
+          price,
+          mrp,
+          quantity: prevQty + 1,
+        },
+      };
+    });
+
     if (!isMobile) {
       showToast(
         `Added to Cart!`,
-        `${product.name} (₹${product.price})`,
+        `${product.name_hi || product.name || product.name_en} (${formatPrice(price)})`,
         'cart'
       );
     }
   };
 
-  const handleIncrement = (productId) => {
+  const handleIncrement = (key) => {
     setCart((prev) => {
-      const current = prev[productId];
+      const current = prev[key];
       if (!current) return prev;
       return {
         ...prev,
-        [productId]: {
+        [key]: {
           ...current,
           quantity: current.quantity + 1,
         },
@@ -150,18 +232,18 @@ export default function App() {
     });
   };
 
-  const handleDecrement = (productId) => {
+  const handleDecrement = (key) => {
     setCart((prev) => {
-      const current = prev[productId];
+      const current = prev[key];
       if (!current) return prev;
       if (current.quantity <= 1) {
         const copy = { ...prev };
-        delete copy[productId];
+        delete copy[key];
         return copy;
       }
       return {
         ...prev,
-        [productId]: {
+        [key]: {
           ...current,
           quantity: current.quantity - 1,
         },
@@ -169,10 +251,10 @@ export default function App() {
     });
   };
 
-  const handleRemove = (productId) => {
+  const handleRemove = (key) => {
     setCart((prev) => {
       const copy = { ...prev };
-      delete copy[productId];
+      delete copy[key];
       return copy;
     });
   };
@@ -181,38 +263,59 @@ export default function App() {
     setCart({});
   };
 
-  const handleCheckout = (orderSummary) => {
+  const handleOrderSuccess = (order) => {
     setIsCartOpen(false);
-    setLastOrderData({
-      ...orderSummary,
-      address: location?.name || "Connaught Place, New Delhi"
-    });
+    setLastOrderData(order);
     setIsOrderSuccessOpen(true);
   };
 
-  const handleOpenQuickView = (product) => {
-    setQuickViewProduct(product);
-    setIsQuickViewOpen(true);
+  const handleReorder = (pastOrder) => {
+    if (!pastOrder?.items) return;
+    const newCart = { ...cart };
+    pastOrder.items.forEach((item) => {
+      const key = item.cartKey || (item.unit ? `${item.id}_${item.unit}` : item.id);
+      newCart[key] = {
+        ...item,
+        id: key,
+        quantity: (newCart[key]?.quantity || 0) + (item.quantity || 1),
+      };
+    });
+    setCart(newCart);
+    setIsCartOpen(true);
+    showToast("Items added to cart!", `Reordered #${pastOrder.orderId}`, 'cart');
   };
 
-  // Scroll an element just below the sticky header (header height differs on phone / tablet / laptop)
+  const handleOpenQuickView = (product) => {
+    navigate(`/product/${product.id}`);
+  };
+
+  // Scroll to element helper
   const scrollToElement = (element) => {
     const header = document.querySelector('header');
-    // On phones the header's location row collapses once scrolled, so measure the compact height
     const isPhone = window.matchMedia && window.matchMedia('(max-width: 767px)').matches;
     const headerHeight = header ? header.offsetHeight - (isPhone && window.scrollY <= 40 ? 64 : 0) : 120;
     const top = element.getBoundingClientRect().top + window.scrollY - headerHeight - 8;
     window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
   };
 
-  // Smooth scroll to product category
+  // Category select scroll
   const handleSelectCategory = (categoryId) => {
     setSelectedCategory(categoryId);
+    if (routerLocation.pathname !== '/') {
+      navigate('/');
+      setTimeout(() => {
+        executeCategoryScroll(categoryId);
+      }, 100);
+      return;
+    }
+    executeCategoryScroll(categoryId);
+  };
+
+  const executeCategoryScroll = (categoryId) => {
     if (!categoryId) {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    // Categories that share a combined product row
     const SECTION_FOR = {
       'sweets-chocolates': 'snacks-munchies',
       'cold-drinks': 'instant-food',
@@ -227,37 +330,41 @@ export default function App() {
     if (element) scrollToElement(element);
   };
 
-  // Mobile bottom navigation
+  // Mobile bottom nav tab switch
   const handleTabChange = (tab) => {
     if (tab === 'cart') return setIsCartOpen(true);
-    if (tab === 'account') return setIsLoginOpen(true);
+    if (tab === 'track') {
+      navigate('/track');
+      return;
+    }
     setActiveTab(tab);
     if (tab === 'home') {
+      if (routerLocation.pathname !== '/') navigate('/');
       setSelectedCategory(null);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (tab === 'categories') {
+      if (routerLocation.pathname !== '/') navigate('/');
       const el = document.getElementById('categories');
       if (el) scrollToElement(el);
     } else if (tab === 'search') {
-      // focus synchronously (inside the tap) so the phone keyboard opens
+      if (routerLocation.pathname !== '/') navigate('/');
       document.getElementById('mobile-search-input')?.focus({ preventScroll: true });
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   };
 
-  // Select product from search dropdown
+  // Select product from search dropdown -> OPENS PRODUCT DETAIL MODAL (like Blinkit, does NOT auto-open cart)
   const handleSelectProduct = (product) => {
-    handleAddToCart(product);
-    setIsCartOpen(true);
+    handleOpenQuickView(product);
   };
 
   // Filter products helper
   const filterList = (items) => {
     if (activeFilter === 'fast') {
-      return items.filter(p => p.deliveryTime?.includes('7') || p.deliveryTime?.includes('8'));
+      return items.filter(p => p.deliveryTime?.includes('7') || p.deliveryTime?.includes('8') || p.deliveryTime?.includes('10'));
     }
     if (activeFilter === 'discount') {
-      return items.filter(p => p.discount && (p.discount.includes('2') || p.discount.includes('3') || p.discount.includes('4')));
+      return items.filter(p => p.discount && (p.discount.includes('1') || p.discount.includes('2') || p.discount.includes('3') || p.discount.includes('4')));
     }
     if (activeFilter === 'bestseller') {
       return items.filter(p => p.tag?.toLowerCase().includes('seller') || p.tag?.toLowerCase().includes('popular') || p.rating >= 4.8);
@@ -276,6 +383,128 @@ export default function App() {
   const snacksAndMunchies = useMemo(() => filterList(PRODUCTS.filter((p) => p.category === 'snacks-munchies' || p.category === 'sweets-chocolates')), [activeFilter]);
   const instantAndDrinks = useMemo(() => filterList(PRODUCTS.filter((p) => p.category === 'instant-food' || p.category === 'cold-drinks' || p.category === 'tea-coffee')), [activeFilter]);
   const cleaningAndCare = useMemo(() => filterList(PRODUCTS.filter((p) => p.category === 'cleaning' || p.category === 'personal-care' || p.category === 'baby-care')), [activeFilter]);
+
+  // Home Page View (Authentic Blinkit Store Layout)
+  const HomePageContent = (
+    <main className="flex-1 flex flex-col bg-[#F8F9FA]">
+      {/* 1. Blinkit Promo Banners Carousel at the Top */}
+      <div className="bg-white border-b border-stone-100">
+        <PromoCarousel
+          onApplyCoupon={(code) => {
+            setAppliedCoupon(code);
+            showToast("Coupon Applied!", `Code '${code}' is active on checkout`, 'general');
+          }}
+        />
+      </div>
+
+      {/* 2. Fast Delivery Trust Strip */}
+      <div className="bg-white">
+        <DeliveryStrip />
+      </div>
+
+      {/* 3. Blinkit Shop by Category Grid */}
+      <div className="bg-white border-b border-stone-200/60">
+        <CategoryGrid
+          onSelectCategory={handleSelectCategory}
+          selectedCategory={selectedCategory}
+        />
+      </div>
+
+      {/* 4. Product Rows with authentic Blinkit Cards */}
+      <div id="all-products" className="divide-y divide-stone-100 bg-white">
+        <ProductSection
+          sectionId="section-bestsellers"
+          title="Best Sellers in Minutes"
+          subtitle="Most ordered fresh groceries in Taranagar right now"
+          icon="🔥"
+          products={bestSellers}
+          cart={cart}
+          onAddToCart={handleAddToCart}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          onQuickView={handleOpenQuickView}
+        />
+
+        <ProductSection
+          sectionId="section-fruits-veg"
+          title="Fresh Fruits & Vegetables (ताज़ा फल एवं सब्ज़ियाँ)"
+          subtitle="Direct from local mandis every morning at 5 AM"
+          icon="🥬"
+          products={fruitsAndVeg}
+          cart={cart}
+          onAddToCart={handleAddToCart}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          onQuickView={handleOpenQuickView}
+        />
+
+        <ProductSection
+          sectionId="section-dairy-bread"
+          title="Dairy, Bread & Eggs (दूध, दही, पनीर व ब्रेड)"
+          subtitle="Fresh Amul milk, malai paneer, curd, and daily bakery bread"
+          icon="🥛"
+          products={dairyAndBread}
+          cart={cart}
+          onAddToCart={handleAddToCart}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          onQuickView={handleOpenQuickView}
+        />
+
+        <ProductSection
+          sectionId="section-atta-rice"
+          title="Atta, Rice, Dal & Desi Ghee (आटा, चावल व दालें)"
+          subtitle="Wholesale prices on Chakki Atta, Basmati Rice & Pure Ghee"
+          icon="🌾"
+          products={attaRice}
+          cart={cart}
+          onAddToCart={handleAddToCart}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          onQuickView={handleOpenQuickView}
+        />
+
+        <ProductSection
+          sectionId="section-snacks-munchies"
+          title="Snacks, Sweets & Chocolates (नमकीन व मिठाई)"
+          subtitle="Late night chips, Haldiram namkeen & fresh sweets"
+          icon="🍟"
+          products={snacksAndMunchies}
+          cart={cart}
+          onAddToCart={handleAddToCart}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          onQuickView={handleOpenQuickView}
+        />
+
+        <ProductSection
+          sectionId="section-instant-food"
+          title="Cold Drinks, Tea & Instant Food (चाय व शीतल पेय)"
+          subtitle="Chilled Coca-Cola, 2-minute Maggi, and Tata Tea Gold"
+          icon="🥤"
+          products={instantAndDrinks}
+          cart={cart}
+          onAddToCart={handleAddToCart}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          onQuickView={handleOpenQuickView}
+        />
+
+        <ProductSection
+          sectionId="section-cleaning"
+          title="Cleaning, Household & Baby Care (सफ़ाई व देखभाल)"
+          subtitle="Detergents, germ handwash, floor cleaners and diaper pants"
+          icon="🧼"
+          products={cleaningAndCare}
+          cart={cart}
+          onAddToCart={handleAddToCart}
+          onIncrement={handleIncrement}
+          onDecrement={handleDecrement}
+          onQuickView={handleOpenQuickView}
+        />
+      </div>
+    </main>
+  );
 
   return (
     <div className="min-h-screen bg-white flex flex-col font-sans text-content-primary selection:bg-brand-yellow">
@@ -296,174 +525,70 @@ export default function App() {
       <Header
         cartCount={cartCount}
         cartTotal={cartTotal}
+        cart={cart}
         onOpenCart={() => setIsCartOpen(true)}
         onOpenLocation={() => setIsLocationOpen(true)}
-        onOpenLogin={() => setIsLoginOpen(true)}
-        user={user}
         location={location}
         onSelectProduct={handleSelectProduct}
-      >
-        {/* Sticky Category Sub-Navigation Strip with Quick Filters (rendered inside the sticky header) */}
-        <CategoryNavStrip
-          selectedCategory={selectedCategory}
-          onSelectCategory={handleSelectCategory}
-          activeFilter={activeFilter}
-          onSelectFilter={(fil) => setActiveFilter(fil)}
+        onAddToCart={handleAddToCart}
+        onIncrement={handleIncrement}
+        onDecrement={handleDecrement}
+        onSelectCategory={handleSelectCategory}
+      />
+
+      {/* Router View Switching */}
+      <Routes>
+        <Route path="/" element={HomePageContent} />
+        <Route
+          path="/product/:id"
+          element={
+            <ProductDetailPage
+              cart={cart}
+              onAddToCart={handleAddToCart}
+              onIncrement={handleIncrement}
+              onDecrement={handleDecrement}
+            />
+          }
         />
-      </Header>
+        <Route
+          path="/prn/:slug/prid/:id"
+          element={
+            <ProductDetailPage
+              cart={cart}
+              onAddToCart={handleAddToCart}
+              onIncrement={handleIncrement}
+              onDecrement={handleDecrement}
+            />
+          }
+        />
+        <Route path="/track" element={<TrackOrderPage />} />
+        <Route path="/orders" element={<MyOrdersPage onReorder={handleReorder} />} />
+        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/contact" element={<ContactPage />} />
+        <Route path="/return-policy" element={<PolicyPage initialTab="return" />} />
+        <Route path="/refund-policy" element={<PolicyPage initialTab="refund" />} />
+        <Route path="/shipping-policy" element={<PolicyPage initialTab="shipping" />} />
+        <Route path="/terms" element={<PolicyPage initialTab="terms" />} />
+        <Route path="*" element={HomePageContent} />
+      </Routes>
 
-      {/* Main Content Sections
-          Phones (< md): app-style feed → Offers → Categories → Product rails → Trust badges
-          Tablet / Laptop (md+): full website order (DOM order) */}
-      <main className="flex-1 flex flex-col">
-        {/* Section 2: Clean Professional Hero — website only */}
-        <div className="hidden md:block">
-          <Hero
-            onShopNow={() => handleSelectCategory('fruits-veg')}
-            onSelectCategory={handleSelectCategory}
-            onAddToCart={handleAddToCart}
-          />
-        </div>
-
-        {/* Section 3: Delivery Strip */}
-        <div className="order-4 md:order-none">
-          <DeliveryStrip />
-        </div>
-
-        {/* Section 4: Shop by Category */}
-        <div className="order-2 md:order-none">
-          <CategoryGrid
-            onSelectCategory={handleSelectCategory}
-            selectedCategory={selectedCategory}
-          />
-        </div>
-
-        {/* Section 5: Promo Banners Carousel */}
-        <div className="order-1 md:order-none">
-          <PromoCarousel
-            onApplyCoupon={(code) => {
-              setAppliedCoupon(code);
-              showToast("Coupon Applied!", `Code '${code}' is active on checkout`, 'general');
-            }}
-          />
-        </div>
-
-        {/* Section 6: Product Rows */}
-        <div id="all-products" className="order-3 md:order-none divide-y divide-stone-100">
-          <ProductSection
-            sectionId="section-bestsellers"
-            title="Best Sellers in 10 Minutes"
-            subtitle="Most ordered groceries in your locality right now"
-            icon="🔥"
-            products={bestSellers}
-            cart={cart}
-            onAddToCart={handleAddToCart}
-            onIncrement={handleIncrement}
-            onDecrement={handleDecrement}
-            onQuickView={handleOpenQuickView}
-          />
-
-          <ProductSection
-            sectionId="section-fruits-veg"
-            title="Fresh Fruits & Vegetables"
-            subtitle="Direct from local mandis every morning at 5 AM"
-            icon="🥬"
-            products={fruitsAndVeg}
-            cart={cart}
-            onAddToCart={handleAddToCart}
-            onIncrement={handleIncrement}
-            onDecrement={handleDecrement}
-            onQuickView={handleOpenQuickView}
-          />
-
-          <ProductSection
-            sectionId="section-dairy-bread"
-            title="Dairy, Bread & Eggs"
-            subtitle="Fresh Amul milk, malai paneer, curd, and bakery fresh bread"
-            icon="🥛"
-            products={dairyAndBread}
-            cart={cart}
-            onAddToCart={handleAddToCart}
-            onIncrement={handleIncrement}
-            onDecrement={handleDecrement}
-            onQuickView={handleOpenQuickView}
-          />
-
-          <ProductSection
-            sectionId="section-atta-rice"
-            title="Atta, Rice, Dal & Cooking Oil"
-            subtitle="Wholesale prices on Chakki Atta, Basmati Rice & Desi Ghee"
-            icon="🌾"
-            products={attaRice}
-            cart={cart}
-            onAddToCart={handleAddToCart}
-            onIncrement={handleIncrement}
-            onDecrement={handleDecrement}
-            onQuickView={handleOpenQuickView}
-          />
-
-          <ProductSection
-            sectionId="section-snacks-munchies"
-            title="Snacks, Munchies & Chocolates"
-            subtitle="Late night chips, Haldiram namkeen & sweet cravings"
-            icon="🍟"
-            products={snacksAndMunchies}
-            cart={cart}
-            onAddToCart={handleAddToCart}
-            onIncrement={handleIncrement}
-            onDecrement={handleDecrement}
-            onQuickView={handleOpenQuickView}
-          />
-
-          <ProductSection
-            sectionId="section-instant-food"
-            title="Instant Food, Cold Drinks & Tea"
-            subtitle="Chilled Coca-Cola, 2-minute Maggi noodles, and Tata Tea Gold"
-            icon="🥤"
-            products={instantAndDrinks}
-            cart={cart}
-            onAddToCart={handleAddToCart}
-            onIncrement={handleIncrement}
-            onDecrement={handleDecrement}
-            onQuickView={handleOpenQuickView}
-          />
-
-          <ProductSection
-            sectionId="section-cleaning"
-            title="Cleaning, Household & Baby Care"
-            subtitle="Detergents, germ handwash, floor cleaners and diaper pants"
-            icon="🧼"
-            products={cleaningAndCare}
-            cart={cart}
-            onAddToCart={handleAddToCart}
-            onIncrement={handleIncrement}
-            onDecrement={handleDecrement}
-            onQuickView={handleOpenQuickView}
-          />
-        </div>
-
-        {/* Sections 8–10: marketing blocks — website only (an app doesn't need them) */}
-        <div className="hidden md:block order-5 md:order-none">
-          <HowItWorks />
-          <StatsCounter />
-          <AppDownloadAndTestimonials />
-        </div>
-      </main>
-
-      {/* Section 11: Footer */}
+      {/* Footer */}
       <Footer onSelectCategory={handleSelectCategory} />
 
-      {/* Phones: spacer so content never hides behind the bottom tab bar / basket pill */}
+      {/* Phones: bottom spacer so content never hides behind floating elements */}
       <div
         aria-hidden="true"
         className={`md:hidden bg-surface-off flex-shrink-0 ${
           cartCount > 0
-            ? 'h-[calc(136px+env(safe-area-inset-bottom))]'
-            : 'h-[calc(64px+env(safe-area-inset-bottom))]'
+            ? 'h-[calc(140px+env(safe-area-inset-bottom))]'
+            : 'h-[calc(68px+env(safe-area-inset-bottom))]'
         }`}
       />
 
-      {/* Floating "View Basket" pill for phones — sits just above the bottom tab bar */}
+      {/* Floating WhatsApp Quick Support Button */}
+      <FloatingWhatsAppButton cartCount={cartCount} />
+
+      {/* Floating Mobile Cart Bar: "3 items | ₹450 — View Cart" */}
       <AnimatePresence>
         {cartCount > 0 && !isCartOpen && (
           <motion.div
@@ -474,20 +599,20 @@ export default function App() {
           >
             <button
               onClick={() => setIsCartOpen(true)}
-              className="w-full bg-brand-green text-white font-bold py-2.5 pl-2.5 pr-4 rounded-2xl shadow-floating flex items-center justify-between active:scale-[0.98] transition-transform"
+              className="w-full bg-brand-green text-white font-bold py-2.5 pl-3 pr-4 rounded-2xl shadow-floating flex items-center justify-between active:scale-[0.98] transition-transform"
             >
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center">
                   <ShoppingBag className="w-[18px] h-[18px]" />
                 </div>
                 <div className="text-left leading-tight">
-                  <p className="text-xs font-black">{cartCount} {cartCount === 1 ? 'ITEM' : 'ITEMS'}</p>
-                  <p className="text-xs text-emerald-100 font-semibold">₹{cartTotal}</p>
+                  <p className="text-xs font-black">{cartCount} {cartCount === 1 ? 'item' : 'items'}</p>
+                  <p className="text-xs text-emerald-100 font-semibold">{formatPrice(cartTotal)}</p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 text-sm font-black">
-                <span>View Basket</span>
+              <div className="flex items-center gap-1.5 text-xs font-black">
+                <span>View Cart</span>
                 <ArrowRight className="w-4 h-4" />
               </div>
             </button>
@@ -495,12 +620,11 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* App-style bottom tab bar (phones only) */}
+      {/* Mobile App Bottom Tab Bar */}
       <MobileBottomNav
-        activeTab={isCartOpen ? 'cart' : isLoginOpen ? 'account' : activeTab}
+        activeTab={isCartOpen ? 'cart' : activeTab}
         onTabChange={handleTabChange}
         cartCount={cartCount}
-        user={user}
       />
 
       {/* Product Detail Modal (PDP) */}
@@ -508,13 +632,15 @@ export default function App() {
         product={quickViewProduct}
         isOpen={isQuickViewOpen}
         onClose={() => setIsQuickViewOpen(false)}
+        cart={cart}
         quantity={quickViewProduct ? cart[quickViewProduct.id]?.quantity || 0 : 0}
         onAdd={handleAddToCart}
         onIncrement={handleIncrement}
         onDecrement={handleDecrement}
+        onSelectProduct={handleOpenQuickView}
       />
 
-      {/* Cart Drawer */}
+      {/* Cart Drawer with WhatsApp checkout */}
       <CartDrawer
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
@@ -522,10 +648,12 @@ export default function App() {
         onIncrement={handleIncrement}
         onDecrement={handleDecrement}
         onRemove={handleRemove}
-        onCheckout={handleCheckout}
+        onOrderSuccess={handleOrderSuccess}
         appliedCoupon={appliedCoupon}
         onApplyCoupon={(code) => setAppliedCoupon(code)}
         onRemoveCoupon={() => setAppliedCoupon('')}
+        selectedLocation={location}
+        onOpenLocation={() => setIsLocationOpen(true)}
       />
 
       {/* Location Selector Modal */}
@@ -535,17 +663,7 @@ export default function App() {
         selectedLocation={location}
         onSelectLocation={(loc) => {
           setLocation(loc);
-          showToast("Delivery Address Updated", loc.name, 'general');
-        }}
-      />
-
-      {/* Login / OTP Modal */}
-      <LoginModal
-        isOpen={isLoginOpen}
-        onClose={() => setIsLoginOpen(false)}
-        onLoginSuccess={(loggedUser) => {
-          setUser(loggedUser);
-          showToast("Welcome to JD Bazar!", `Logged in as ${loggedUser.name}`, 'general');
+          showToast("Delivery Address Updated", loc.name || loc.display, 'general');
         }}
       />
 

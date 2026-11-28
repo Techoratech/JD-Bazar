@@ -1,189 +1,372 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import useIsMobile from '../hooks/useIsMobile';
 import {
   X,
   Star,
-  Clock,
+  Zap,
   ShieldCheck,
   Plus,
   Minus,
   Truck,
-  Leaf
+  Leaf,
+  CheckCircle2,
+  MessageCircle,
+  HelpCircle
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { SITE_CONFIG, formatPrice, getWhatsAppUrl } from '../config/siteConfig';
+import { PRODUCTS } from '../data/products';
+import ProductCard from './ProductCard';
 
 export default function ProductDetailModal({
   product,
   isOpen,
   onClose,
+  cart = {},
   quantity = 0,
   onAdd,
   onIncrement,
-  onDecrement
+  onDecrement,
+  onSelectProduct
 }) {
-  const isMobile = useIsMobile(); // phones: slide-up bottom sheet
+  const isMobile = useIsMobile();
+  const { t, i18n } = useTranslation();
+  const currentLang = i18n.language || 'hi';
+
+  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
+
   if (!isOpen || !product) return null;
+
+  const displayName = currentLang === 'hi'
+    ? (product.name_hi || product.name || product.name_en)
+    : (product.name_en || product.name || product.name_hi);
+
+  const variants = product.variants && product.variants.length > 0
+    ? product.variants
+    : [{ unit: product.weight || "1 unit", price: product.price || 0, mrp: product.mrp || product.price || 0 }];
+
+  const currentVariant = variants[selectedVariantIdx] || variants[0];
+  const price = currentVariant.price;
+  const mrp = currentVariant.mrp || price;
+  const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
+  const savings = mrp > price ? mrp - price : 0;
+
+  const cartKey = `${product.id}_${currentVariant.unit}`;
+
+  const handleAdd = () => {
+    if (onAdd) {
+      onAdd({
+        ...product,
+        cartKey,
+        unit: currentVariant.unit,
+        price: currentVariant.price,
+        mrp: currentVariant.mrp
+      });
+    }
+  };
+
+  const handleInc = () => {
+    if (onIncrement) onIncrement(cartKey, product.id);
+  };
+
+  const handleDec = () => {
+    if (onDecrement) onDecrement(cartKey, product.id);
+  };
 
   return (
     <AnimatePresence>
-      <div onClick={(e) => e.target === e.currentTarget && onClose()} className="fixed inset-0 z-50 flex items-end md:items-center justify-center p-0 md:p-4 bg-black/65 backdrop-blur-sm">
+      <div
+        onClick={(e) => e.target === e.currentTarget && onClose()}
+        className="fixed inset-0 z-50 flex items-end md:items-center justify-center p-0 md:p-6 bg-black/60 backdrop-blur-xs select-none"
+      >
         <motion.div
-          initial={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.95, y: 15 }}
+          initial={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.95, y: 15 }}
-          transition={isMobile ? { type: 'spring', damping: 30, stiffness: 320 } : { duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="bg-white rounded-t-3xl md:rounded-3xl relative pb-[env(safe-area-inset-bottom)] md:pb-0 max-w-lg w-full overflow-hidden shadow-2xl border border-stone-100 max-h-[88vh] flex flex-col"
+          exit={isMobile ? { y: '100%' } : { opacity: 0, scale: 0.96, y: 12 }}
+          transition={isMobile ? { type: 'spring', damping: 28, stiffness: 300 } : { duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          className="bg-white rounded-t-3xl md:rounded-3xl relative max-w-4xl w-full overflow-hidden shadow-2xl border border-stone-200 max-h-[92vh] flex flex-col"
         >
-          <div className="md:hidden absolute top-2 left-1/2 -translate-x-1/2 w-10 h-1.5 rounded-full bg-black/15 z-30" aria-hidden="true" />
+          {/* Mobile Drag Indicator */}
+          <div className="md:hidden pt-3 pb-1 flex justify-center">
+            <div className="w-12 h-1.5 rounded-full bg-stone-300" aria-hidden="true" />
+          </div>
+
           {/* Modal Header Bar */}
-          <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-stone-100 bg-surface-off">
+          <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-stone-100 bg-[#FBFBFB]">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] sm:text-xs font-bold text-brand-green bg-brand-green-light px-2.5 py-1 rounded-full flex items-center gap-1">
-                <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> {product.deliveryTime || "8 MINS"} Delivery
+              <span className="text-[11px] sm:text-xs font-black text-white bg-[#0C831F] px-2.5 py-1 rounded-md flex items-center gap-1 shadow-2xs">
+                <Truck className="w-3.5 h-3.5" />
+                <span>EXPRESS DELIVERY</span>
               </span>
-              {product.discount && (
-                <span className="text-[10px] sm:text-xs font-extrabold text-white bg-blue-600 px-2 py-0.5 rounded-full">
-                  {product.discount}
+              {discount > 0 && (
+                <span className="text-[11px] sm:text-xs font-black text-white bg-[#2563EB] px-2 py-0.5 rounded-md uppercase">
+                  {discount}% OFF
                 </span>
               )}
             </div>
 
             <button
               onClick={onClose}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white hover:bg-stone-200 border border-stone-200 flex items-center justify-center text-stone-600 transition-colors"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white hover:bg-stone-200 border border-stone-200 flex items-center justify-center text-stone-600 transition-colors shadow-2xs"
               aria-label="Close modal"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4 stroke-[2.5]" />
             </button>
           </div>
 
-          {/* Modal Body */}
-          <div className="p-4 sm:p-6 overflow-y-auto space-y-4 sm:space-y-6">
-            {/* Product Image Stage */}
-            <div className="relative w-full h-44 xs:h-52 sm:h-64 rounded-2xl bg-stone-50 border border-stone-100 overflow-hidden flex items-center justify-center group">
-              <img
-                src={product.image}
-                alt={product.name}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              />
-              {product.tag && (
-                <span className="absolute top-2.5 left-2.5 bg-stone-900/85 text-brand-yellow text-[10px] sm:text-xs font-black px-2.5 py-0.5 sm:py-1 rounded-full backdrop-blur-xs">
-                  {product.tag}
-                </span>
-              )}
-            </div>
+          {/* Modal Body: 2 Columns on Desktop, Stack on Mobile */}
+          <div className="overflow-y-auto p-4 sm:p-6 md:p-8 flex-1">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-6 md:gap-8 items-start">
+              {/* Left Column: Product Image Showcase */}
+              <div className="md:col-span-5 flex flex-col items-center">
+                <div className="relative w-full aspect-square rounded-2xl bg-stone-50 border border-stone-200/80 overflow-hidden flex items-center justify-center p-4 group">
+                  <img
+                    src={product.image}
+                    alt={displayName}
+                    className="w-full h-full object-contain group-hover:scale-108 transition-transform duration-300"
+                    onError={(e) => {
+                      e.target.style.display = 'none';
+                    }}
+                  />
+                  {product.tag && (
+                    <span className="absolute top-3 left-3 bg-stone-900 text-brand-yellow text-[10px] sm:text-xs font-black px-2.5 py-1 rounded-lg shadow-sm">
+                      {product.tag}
+                    </span>
+                  )}
+                </div>
 
-            {/* Product Meta */}
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="text-lg sm:text-2xl font-black text-content-primary leading-tight">
-                  {product.name}
-                </h2>
-                {product.rating && (
-                  <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-xl flex-shrink-0">
-                    <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
-                    <span className="text-[11px] sm:text-xs font-bold text-stone-800">
-                      {product.rating}
+                <p className="mt-2 text-[11px] text-stone-400 font-medium text-center">
+                  100% Genuine & Quality Checked
+                </p>
+              </div>
+
+              {/* Right Column: Title, Variants, Highlights, Details */}
+              <div className="md:col-span-7 space-y-4 sm:space-y-5">
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-black text-stone-900 leading-tight">
+                    {displayName}
+                  </h2>
+                  <div className="flex items-center gap-2 mt-1.5">
+                    {product.rating && (
+                      <div className="flex items-center gap-1 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg">
+                        <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />
+                        <span className="text-xs font-black text-stone-800">{product.rating}</span>
+                        <span className="text-[10px] text-stone-400">({product.reviews || 120})</span>
+                      </div>
+                    )}
+                    <span className="text-xs font-semibold text-stone-500">
+                      Category: <span className="text-stone-800 font-bold capitalize">{product.category?.replace('-', ' ')}</span>
                     </span>
                   </div>
-                )}
+                </div>
+
+                {/* Variant / Pack Size Selector (Blinkit Style Cards) */}
+                <div>
+                  <p className="text-xs font-bold text-stone-700 uppercase tracking-wider mb-2">
+                    Select Unit / Pack Size:
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    {variants.map((v, i) => {
+                      const isSelected = selectedVariantIdx === i;
+                      const vDiscount = v.mrp > v.price ? Math.round(((v.mrp - v.price) / v.mrp) * 100) : 0;
+                      return (
+                        <button
+                          key={v.unit}
+                          onClick={() => setSelectedVariantIdx(i)}
+                          className={`p-2.5 rounded-xl border text-left transition-all ${
+                            isSelected
+                              ? 'border-[#0C831F] bg-[#F7FFF9] ring-2 ring-[#0C831F]/30 shadow-2xs'
+                              : 'border-stone-200 bg-white hover:border-stone-300'
+                          }`}
+                        >
+                          <p className="text-xs font-black text-stone-900 leading-tight">
+                            {v.unit}
+                          </p>
+                          <div className="flex items-baseline gap-1 mt-1">
+                            <span className="text-xs font-black text-stone-900">{formatPrice(v.price)}</span>
+                            {v.mrp > v.price && (
+                              <span className="text-[10px] text-stone-400 line-through">{formatPrice(v.mrp)}</span>
+                            )}
+                          </div>
+                          {vDiscount > 0 && (
+                            <span className="inline-block mt-1 text-[9px] font-black text-[#0C831F] bg-emerald-50 px-1 py-0.2 rounded">
+                              {vDiscount}% OFF
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Price & Savings Callout */}
+                <div className="bg-[#F8F9FA] p-3.5 rounded-2xl border border-stone-200/80 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500 block">
+                      Offer Price
+                    </span>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-2xl font-black text-stone-900 font-mono">
+                        {formatPrice(price)}
+                      </span>
+                      {mrp > price && (
+                        <span className="text-sm text-stone-400 line-through">
+                          {formatPrice(mrp)}
+                        </span>
+                      )}
+                      {savings > 0 && (
+                        <span className="text-xs font-bold text-[#0C831F] bg-emerald-100/70 px-2 py-0.5 rounded-md">
+                          Save {formatPrice(savings)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Desktop Action: ADD or Stepper */}
+                  <div className="hidden sm:block">
+                    {quantity === 0 ? (
+                      <button
+                        onClick={handleAdd}
+                        className="bg-[#0C831F] hover:bg-[#0A6B19] text-white font-extrabold text-xs px-6 py-2.5 rounded-xl shadow-xs transition-all active:scale-95 uppercase tracking-wider"
+                      >
+                        + ADD TO CART
+                      </button>
+                    ) : (
+                      <div className="flex items-center bg-[#0C831F] text-white rounded-xl shadow-xs overflow-hidden">
+                        <button
+                          onClick={handleDec}
+                          className="p-2 hover:bg-[#0A6B19] transition-colors"
+                        >
+                          <Minus className="w-4 h-4 stroke-[3]" />
+                        </button>
+                        <span className="px-3 text-xs font-black min-w-[24px] text-center select-none">
+                          {quantity}
+                        </span>
+                        <button
+                          onClick={handleInc}
+                          className="p-2 hover:bg-[#0A6B19] transition-colors"
+                        >
+                          <Plus className="w-4 h-4 stroke-[3]" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Why Shop From JD Bazar (Blinkit Style Trust Pillars) */}
+                <div className="space-y-2 border-t border-stone-200/80 pt-3">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-stone-900">
+                    Why shop from JD Bazar?
+                  </h4>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="p-2 rounded-xl bg-stone-50 border border-stone-100 flex items-center gap-2">
+                      <Truck className="w-4 h-4 text-[#0C831F] flex-shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-stone-900 leading-tight">Express Drop</p>
+                        <p className="text-[9px] text-stone-500 leading-tight">To your doorstep</p>
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-stone-50 border border-stone-100 flex items-center gap-2">
+                      <Leaf className="w-4 h-4 text-[#0C831F] flex-shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-stone-900 leading-tight">Mandi Fresh</p>
+                        <p className="text-[9px] text-stone-500 leading-tight">Quality inspected</p>
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-stone-50 border border-stone-100 flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-[#0C831F] flex-shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold text-stone-900 leading-tight">Check on Delivery</p>
+                        <p className="text-[9px] text-stone-500 leading-tight">100% replacement</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Product Information & WhatsApp Ask */}
+                <div className="space-y-2 text-xs text-stone-600 border-t border-stone-200/80 pt-3">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-stone-900">
+                    Product Information
+                  </h4>
+                  <p className="text-[11px] text-stone-600 leading-relaxed">
+                    Hygienically sourced and handpicked for peak freshness and quality. Stored in temperature-regulated racks and checked before dispatch.
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-stone-500">
+                    <span>Country of Origin: <strong className="text-stone-800">India</strong></span>
+                    <span>Service: <strong className="text-stone-800">Cash / UPI on Delivery</strong></span>
+                  </div>
+
+                  {/* Ask on WhatsApp Link */}
+                  <div className="pt-2">
+                    <a
+                      href={getWhatsAppUrl(`Namaste! I have a question about "${displayName}" (${currentVariant.unit} - ${formatPrice(price)}) on JD Bazar.`)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-2 text-xs font-bold text-[#0C831F] hover:underline"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Have a question about this item? Ask on WhatsApp</span>
+                    </a>
+                  </div>
+                </div>
               </div>
-
-              {product.hindi && (
-                <p className="text-xs font-semibold text-content-secondary mt-0.5">
-                  {product.hindi}
-                </p>
-              )}
-
-              <p className="text-xs text-stone-500 font-medium mt-1">
-                Net Quantity: <span className="text-stone-800 font-bold">{product.weight}</span>
-              </p>
             </div>
 
-            {/* Key Trust Highlights */}
-            <div className="grid grid-cols-3 gap-2 sm:gap-3">
-              <div className="p-2 sm:p-3 rounded-2xl bg-stone-50 border border-stone-100 text-center space-y-0.5 sm:space-y-1">
-                <Leaf className="w-4 h-4 sm:w-5 sm:h-5 text-brand-green mx-auto" />
-                <p className="text-[10px] sm:text-[11px] font-bold text-stone-800">100% Quality</p>
-                <p className="text-[8px] sm:text-[9px] text-stone-500">Mandi Fresh</p>
+            {/* Similar Products Rail inside Modal (Blinkit Style) */}
+            <div className="border-t border-stone-200/90 pt-5 mt-6">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-base sm:text-lg font-black text-stone-900 tracking-tight">
+                  Similar Products
+                </h3>
+                <span className="text-xs text-stone-500 font-semibold">Customers also bought</span>
               </div>
-
-              <div className="p-2 sm:p-3 rounded-2xl bg-stone-50 border border-stone-100 text-center space-y-0.5 sm:space-y-1">
-                <Truck className="w-4 h-4 sm:w-5 sm:h-5 text-brand-green mx-auto" />
-                <p className="text-[10px] sm:text-[11px] font-bold text-stone-800">10 Mins Drop</p>
-                <p className="text-[8px] sm:text-[9px] text-stone-500">Dark Store</p>
-              </div>
-
-              <div className="p-2 sm:p-3 rounded-2xl bg-stone-50 border border-stone-100 text-center space-y-0.5 sm:space-y-1">
-                <ShieldCheck className="w-4 h-4 sm:w-5 sm:h-5 text-brand-green mx-auto" />
-                <p className="text-[10px] sm:text-[11px] font-bold text-stone-800">Easy Return</p>
-                <p className="text-[8px] sm:text-[9px] text-stone-500">At Doorstep</p>
-              </div>
-            </div>
-
-            {/* Product Description */}
-            <div className="space-y-1.5 text-xs text-stone-600 leading-relaxed border-t border-stone-100 pt-3">
-              <h4 className="text-[11px] sm:text-xs font-black uppercase tracking-wider text-content-primary">
-                Product Information
-              </h4>
-              <p className="text-[11px] sm:text-xs text-stone-600">
-                Packed hygienically in temperature-controlled dark stores within 2 km of your location. Inspected for peak freshness before dispatch.
-              </p>
-              <div className="bg-surface-off p-2.5 rounded-xl border border-stone-200/60 flex items-center justify-between text-[10px] sm:text-[11px]">
-                <span className="font-semibold text-stone-700">Country of Origin:</span>
-                <span className="font-bold text-content-primary">India (100% Sourced)</span>
+              <div className="flex items-stretch gap-3 overflow-x-auto no-scrollbar pb-2">
+                {PRODUCTS.filter((p) => p.category === product.category && p.id !== product.id).slice(0, 6).map((p) => (
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    cart={cart}
+                    onAdd={onAdd}
+                    onIncrement={onIncrement}
+                    onDecrement={onDecrement}
+                    onQuickView={() => {
+                      if (onSelectProduct) onSelectProduct(p);
+                    }}
+                  />
+                ))}
               </div>
             </div>
           </div>
 
-          {/* Modal Footer: Price & Add Button */}
-          <div className="px-4 sm:px-6 py-3 sm:py-4 border-t border-stone-200 bg-white flex items-center justify-between gap-3">
+          {/* Mobile Bottom Sticky Bar (for fast add on phones) */}
+          <div className="sm:hidden px-4 py-3 border-t border-stone-200 bg-white flex items-center justify-between gap-3 shadow-lg">
             <div>
-              <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-content-secondary block">
-                Price
-              </span>
+              <span className="text-[10px] font-bold text-stone-400 block">Total</span>
               <div className="flex items-baseline gap-1.5">
-                <span className="text-xl sm:text-2xl font-black text-content-primary">
-                  ₹{product.price}
-                </span>
-                {product.mrp && product.mrp > product.price && (
-                  <span className="text-[11px] sm:text-xs text-stone-400 line-through">
-                    ₹{product.mrp}
-                  </span>
-                )}
-                {product.mrp && product.mrp > product.price && (
-                  <span className="text-[9px] sm:text-[10px] font-bold text-brand-green bg-brand-green-light px-1.5 py-0.5 rounded">
-                    Save ₹{product.mrp - product.price}
-                  </span>
+                <span className="text-lg font-black text-stone-900 font-mono">{formatPrice(price)}</span>
+                {mrp > price && (
+                  <span className="text-xs text-stone-400 line-through">{formatPrice(mrp)}</span>
                 )}
               </div>
             </div>
 
-            {/* Stepper or ADD */}
             <div>
               {quantity === 0 ? (
                 <button
-                  onClick={() => onAdd(product)}
-                  className="bg-brand-green hover:bg-brand-green-hover text-white font-bold text-xs sm:text-sm px-5 sm:px-6 py-2.5 sm:py-3 rounded-2xl shadow-sm transition-all active:scale-95"
+                  onClick={handleAdd}
+                  className="bg-[#0C831F] hover:bg-[#0A6B19] text-white font-black text-xs px-6 py-2.5 rounded-xl shadow-xs transition-all active:scale-95 uppercase tracking-wider"
                 >
-                  ADD TO CART
+                  + ADD TO CART
                 </button>
               ) : (
-                <div className="flex items-center bg-brand-green text-white rounded-2xl shadow-sm overflow-hidden">
-                  <button
-                    onClick={() => onDecrement(product.id)}
-                    className="p-2.5 sm:p-3 hover:bg-brand-green-hover transition-colors"
-                  >
-                    <Minus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
+                <div className="flex items-center bg-[#0C831F] text-white rounded-xl shadow-xs overflow-hidden">
+                  <button onClick={handleDec} className="p-2 hover:bg-[#0A6B19] transition-colors">
+                    <Minus className="w-4 h-4 stroke-[3]" />
                   </button>
-                  <span className="px-3 sm:px-4 text-xs sm:text-sm font-black min-w-[24px] sm:min-w-[28px] text-center select-none">
-                    {quantity}
-                  </span>
-                  <button
-                    onClick={() => onIncrement(product.id)}
-                    className="p-2.5 sm:p-3 hover:bg-brand-green-hover transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5 sm:w-4 sm:h-4 stroke-[3]" />
+                  <span className="px-3 text-xs font-black min-w-[20px] text-center select-none">{quantity}</span>
+                  <button onClick={handleInc} className="p-2 hover:bg-[#0A6B19] transition-colors">
+                    <Plus className="w-4 h-4 stroke-[3]" />
                   </button>
                 </div>
               )}

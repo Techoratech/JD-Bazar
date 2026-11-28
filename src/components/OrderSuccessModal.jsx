@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useNavigate } from 'react-router-dom';
 import useIsMobile from '../hooks/useIsMobile';
 import confetti from 'canvas-confetti';
 import {
@@ -12,13 +13,20 @@ import {
   ShieldCheck,
   Package,
   Check,
-  Download
+  ExternalLink,
+  MessageCircle
 } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { SITE_CONFIG, formatPrice, getWhatsAppUrl } from '../config/siteConfig';
 
 export default function OrderSuccessModal({ isOpen, onClose, orderData, onClearCart }) {
-  const isMobile = useIsMobile(); // phones: slide-up bottom sheet
-  const [timeLeft, setTimeLeft] = useState(580); // ~9:40 mins in seconds
-  const [activeStep, setActiveStep] = useState(2); // 1 = Received, 2 = Packing, 3 = On Way, 4 = Delivered
+  const isMobile = useIsMobile();
+  const navigate = useNavigate();
+  const { t, i18n } = useTranslation();
+  const currentLang = i18n.language || 'hi';
+  const [timeLeft, setTimeLeft] = useState(600); // 10 mins
+
+  const orderId = orderData?.orderId || `TN-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${Math.floor(1000 + Math.random() * 9000)}`;
 
   useEffect(() => {
     if (isOpen) {
@@ -63,15 +71,21 @@ export default function OrderSuccessModal({ isOpen, onClose, orderData, onClearC
   const formattedTime = `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`;
 
   const handleFinish = () => {
-    onClearCart();
+    if (onClearCart) onClearCart();
     onClose();
   };
 
+  const handleTrack = () => {
+    if (onClearCart) onClearCart();
+    onClose();
+    navigate(`/track?id=${orderId}`);
+  };
+
   const STEPS = [
-    { title: "Order Confirmed", desc: "Received at Dark Store #14", done: true },
-    { title: "Packing Items", desc: "Sealing fresh grocery bags", current: true },
-    { title: "Rider Dispatched", desc: "Ramesh on Electric Scooter", done: false },
-    { title: "Delivered", desc: "At your doorstep in 10 mins", done: false },
+    { title_hi: "ऑर्डर प्राप्त हुआ", title_en: "Order Confirmed", desc: "Taranagar Local Hub", done: true },
+    { title_hi: "सामान पैक हो रहा है", title_en: "Packing Items", desc: "Sealing fresh grocery bags", current: true },
+    { title_hi: "राइडर रवाना होगा", title_en: "Rider Dispatched", desc: "On electric bike", done: false },
+    { title_hi: "डिलीवरी", title_en: "Delivered", desc: "Direct to your doorstep", done: false },
   ];
 
   return (
@@ -85,6 +99,7 @@ export default function OrderSuccessModal({ isOpen, onClose, orderData, onClearC
           className="bg-white rounded-t-3xl md:rounded-3xl relative pb-[env(safe-area-inset-bottom)] md:pb-0 max-w-lg w-full overflow-hidden shadow-2xl border border-stone-100 max-h-[90vh] flex flex-col"
         >
           <div className="md:hidden absolute top-2 left-1/2 -translate-x-1/2 w-10 h-1.5 rounded-full bg-black/15 z-30" aria-hidden="true" />
+
           {/* Header Banner */}
           <div className="bg-gradient-to-br from-brand-yellow via-amber-300 to-amber-400 p-6 text-center relative flex-shrink-0">
             <button
@@ -103,15 +118,17 @@ export default function OrderSuccessModal({ isOpen, onClose, orderData, onClearC
               <CheckCircle2 className="w-8 h-8 stroke-[2.5]" />
             </motion.div>
 
-            <h3 className="text-xl sm:text-2xl font-black text-stone-900">Order Placed Successfully!</h3>
-            <p className="text-xs sm:text-sm font-semibold text-stone-800 mt-0.5">
-              Order ID: #JD-{Math.floor(100000 + Math.random() * 900000)}
+            <h3 className="text-xl sm:text-2xl font-black text-stone-900">
+              {currentLang === 'hi' ? 'ऑर्डर सफलतापूर्वक भेजा गया!' : 'Order Placed Successfully!'}
+            </h3>
+            <p className="text-xs sm:text-sm font-bold text-stone-800 mt-0.5 font-mono">
+              Order ID: #{orderId}
             </p>
           </div>
 
           {/* Content */}
-          <div className="p-6 overflow-y-auto space-y-5">
-            {/* Countdown Clock */}
+          <div className="p-5 sm:p-6 overflow-y-auto space-y-4">
+            {/* Delivery Dispatch Confirmation */}
             <div className="bg-brand-green-light rounded-2xl p-4 border border-brand-green/20 flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-xl bg-brand-green text-white flex items-center justify-center">
@@ -119,29 +136,29 @@ export default function OrderSuccessModal({ isOpen, onClose, orderData, onClearC
                 </div>
                 <div>
                   <p className="text-[10px] font-bold text-brand-green uppercase tracking-wider">
-                    Estimated Delivery
+                    {currentLang === 'hi' ? 'डिलीवरी स्थिति' : 'Delivery Dispatch'}
                   </p>
-                  <p className="text-2xl font-black text-brand-green">
-                    {formattedTime} <span className="text-xs font-semibold">mins</span>
+                  <p className="text-base font-black text-brand-green">
+                    {currentLang === 'hi' ? 'व्हाट्सएप पर कन्फर्म' : 'Confirmed on WhatsApp'}
                   </p>
                 </div>
               </div>
               <div className="text-right">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-brand-green text-white text-xs font-bold shadow-2xs">
                   <span className="w-2 h-2 rounded-full bg-white animate-ping" />
-                  Dark Store Active
+                  Express Drop
                 </span>
               </div>
             </div>
 
-            {/* Live 4-Step Packing & Delivery Timeline */}
+            {/* Live Steps Preview */}
             <div className="border border-stone-200 rounded-2xl p-4 space-y-3 bg-surface-off">
               <p className="text-xs font-black uppercase tracking-wider text-content-primary">
-                Live Fulfillment Progress
+                {currentLang === 'hi' ? 'ऑर्डर की स्थिति' : 'Order Progress'}
               </p>
               <div className="space-y-3 relative pl-6 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-stone-200">
                 {STEPS.map((st, i) => (
-                  <div key={st.title} className="relative flex items-start gap-3">
+                  <div key={i} className="relative flex items-start gap-3">
                     <span
                       className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold ${
                         st.done
@@ -155,7 +172,8 @@ export default function OrderSuccessModal({ isOpen, onClose, orderData, onClearC
                     </span>
                     <div>
                       <h5 className={`text-xs font-bold ${st.current ? 'text-brand-green' : 'text-stone-800'}`}>
-                        {st.title} {st.current && <span className="text-[10px] text-amber-600 font-semibold">(In progress)</span>}
+                        {currentLang === 'hi' ? st.title_hi : st.title_en}{' '}
+                        {st.current && <span className="text-[10px] text-amber-600 font-semibold">(In progress)</span>}
                       </h5>
                       <p className="text-[10px] text-stone-500">{st.desc}</p>
                     </div>
@@ -164,64 +182,41 @@ export default function OrderSuccessModal({ isOpen, onClose, orderData, onClearC
               </div>
             </div>
 
-            {/* Rider & Store Details */}
-            <div className="bg-white rounded-2xl p-3.5 border border-stone-200 flex items-center gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-amber-100 border border-brand-yellow flex items-center justify-center text-xl flex-shrink-0">
-                🛵
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs sm:text-sm font-bold text-content-primary truncate">Ramesh Kumar</h4>
-                  <span className="text-[10px] font-bold text-stone-700 bg-stone-100 px-2 py-0.5 rounded">
-                    ⭐ 4.9 (1,840 trips)
-                  </span>
-                </div>
-                <p className="text-[11px] text-content-secondary mt-0.5">
-                  Thermal checked • Vaccinated • Sealed bag delivery
-                </p>
-              </div>
-            </div>
-
-            {/* Order Items Summary */}
-            <div className="border border-stone-200 rounded-2xl p-3.5 bg-white">
-              <div className="flex justify-between items-center pb-2 border-b border-stone-100 text-xs font-semibold text-content-secondary uppercase tracking-wider">
-                <span>Items Ordered ({orderData?.items?.length || 0})</span>
-                <span className="text-brand-green font-bold">Total: ₹{orderData?.grandTotal || 0}</span>
-              </div>
-              <div className="divide-y divide-stone-100 max-h-36 overflow-y-auto mt-1">
-                {orderData?.items?.map((item) => (
-                  <div key={item.id} className="py-2 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2">
-                      <span>{item.emoji}</span>
-                      <span className="font-semibold text-content-primary truncate max-w-[200px]">
-                        {item.name}
-                      </span>
-                    </div>
-                    <span className="text-stone-600 font-bold">
-                      {item.quantity} × ₹{item.price}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Delivery Location */}
+            {/* Delivery Location Preview */}
             <div className="flex items-start gap-2.5 text-xs text-content-secondary bg-stone-50 p-3 rounded-xl border border-stone-200/60">
               <MapPin className="w-4 h-4 text-brand-green flex-shrink-0 mt-0.5" />
               <div>
-                <span className="font-semibold text-content-primary">Delivering to: </span>
-                {orderData?.address || "Your saved home address"}
+                <span className="font-semibold text-content-primary">
+                  {currentLang === 'hi' ? 'डिलीवरी का पता: ' : 'Delivering to: '}
+                </span>
+                {orderData?.fullAddress || orderData?.address?.fullAddress || orderData?.address?.name || SITE_CONFIG.storeAddress.fullAddress}
               </div>
+            </div>
+
+            {/* Total Note */}
+            <div className="flex items-center justify-between text-xs font-bold text-stone-800 px-1">
+              <span>{currentLang === 'hi' ? 'कुल राशि (COD / UPI):' : 'Total Amount (COD):'}</span>
+              <span className="text-base font-black text-brand-green font-mono">
+                {formatPrice(orderData?.grandTotal || 0)}
+              </span>
             </div>
           </div>
 
           {/* Footer Actions */}
-          <div className="p-4 border-t border-stone-100 bg-surface-off flex items-center gap-3 flex-shrink-0">
+          <div className="p-4 border-t border-stone-100 bg-surface-off flex flex-col sm:flex-row items-center gap-2.5 flex-shrink-0">
+            <button
+              onClick={handleTrack}
+              className="w-full sm:flex-1 bg-stone-900 hover:bg-black text-white font-bold py-3 rounded-2xl transition-all shadow-sm flex items-center justify-center gap-2 text-xs sm:text-sm active:scale-95"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>{currentLang === 'hi' ? 'लाइव ट्रैक करें' : 'Track Order'}</span>
+            </button>
+
             <button
               onClick={handleFinish}
-              className="flex-1 bg-brand-green hover:bg-brand-green-hover text-white font-bold py-3.5 rounded-2xl transition-all shadow-sm flex items-center justify-center gap-2 text-sm"
+              className="w-full sm:flex-1 bg-brand-green hover:bg-brand-green-hover text-white font-bold py-3 rounded-2xl transition-all shadow-sm flex items-center justify-center gap-2 text-xs sm:text-sm active:scale-95"
             >
-              <span>Back to Store</span>
+              <span>{currentLang === 'hi' ? 'वापस बाज़ार जाएं' : 'Continue Shopping'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>

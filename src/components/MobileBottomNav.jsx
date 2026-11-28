@@ -1,15 +1,15 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Home, LayoutGrid, Search, ShoppingBag, User } from 'lucide-react';
+import { Home, LayoutGrid, Search, ShoppingBag, Package } from 'lucide-react';
 
 // App-style bottom tab bar — phones only (hidden from md / tablet upwards)
-export default function MobileBottomNav({ activeTab, onTabChange, cartCount, user }) {
+export default function MobileBottomNav({ activeTab, onTabChange, cartCount }) {
   const TABS = [
     { id: 'home', label: 'Home', icon: Home },
     { id: 'categories', label: 'Categories', icon: LayoutGrid },
     { id: 'search', label: 'Search', icon: Search },
     { id: 'cart', label: 'Basket', icon: ShoppingBag, badge: cartCount },
-    { id: 'account', label: user ? user.name.split(' ')[0] : 'Account', icon: User, avatar: user?.avatar },
+    { id: 'track', label: 'Track', icon: Package },
   ];
 
   return (

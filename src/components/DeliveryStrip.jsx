@@ -5,8 +5,8 @@ import { Zap, BadgePercent, ShieldCheck, RotateCcw } from 'lucide-react';
 const FEATURES = [
   {
     icon: Zap,
-    title: "10 Min Delivery",
-    desc: "From dark store in your area",
+    title: "Express Delivery",
+    desc: "Doorstep drop via WhatsApp",
     color: "text-amber-500",
     bg: "bg-amber-500/10",
   },

@@ -1,8 +1,12 @@
 import React from 'react';
 import { motion } from 'framer-motion';
+import { useTranslation } from 'react-i18next';
 import { CATEGORIES } from '../data/products';
 
 export default function CategoryGrid({ onSelectCategory, selectedCategory }) {
+  const { t, i18n } = useTranslation();
+  const currentLang = i18n.language || 'hi';
+
   const container = {
     hidden: { opacity: 0 },
     show: {
@@ -29,77 +33,81 @@ export default function CategoryGrid({ onSelectCategory, selectedCategory }) {
         <div className="flex items-end justify-between mb-3 md:mb-6">
           <div>
             <span className="hidden md:inline-block text-xs font-bold text-brand-green uppercase tracking-wider bg-brand-green-light px-2.5 py-1 rounded-full">
-              Explore Aisles
+              {currentLang === 'hi' ? 'श्रेणियां' : 'Explore Aisles'}
             </span>
             <h2 className="text-base md:text-3xl font-black text-content-primary tracking-tight md:mt-1.5">
-              Shop by Category
+              {currentLang === 'hi' ? 'कैटेगरी के अनुसार खरीदें' : 'Shop by Category'}
             </h2>
           </div>
           <p className="text-xs sm:text-sm font-semibold text-content-secondary hidden sm:block">
-            Curated daily fresh essentials
+            {currentLang === 'hi' ? 'दैनिक ताज़ा सामान सीधे आपके घर' : 'Curated daily fresh essentials'}
           </p>
         </div>
 
-        {/* Categories Grid: 4 compact icon tiles on phones (app style), 4 on tablet, 6 on laptop */}
+        {/* Categories Grid: 4 compact image tiles on phones, 6 on laptop */}
         <motion.div
           variants={container}
           initial="hidden"
           whileInView="show"
           viewport={{ once: true, margin: "-40px" }}
-          className="grid grid-cols-4 sm:grid-cols-6 gap-x-2 gap-y-3 md:gap-4"
+          className="grid grid-cols-4 sm:grid-cols-6 gap-2.5 sm:gap-4 md:gap-5"
         >
           {CATEGORIES.map((category) => {
             const isSelected = selectedCategory === category.id;
+            const displayName = currentLang === 'hi'
+              ? (category.name_hi || category.name || category.name_en || '')
+              : (category.name_en || category.name || category.name_hi || '');
+
             return (
               <motion.div
                 key={category.id}
                 variants={itemVariant}
                 whileHover={{ y: -4, scale: 1.02 }}
-                whileTap={{ scale: 0.95 }}
+                whileTap={{ scale: 0.96 }}
                 onClick={() => onSelectCategory(category.id)}
-                className="group cursor-pointer relative"
+                className="group cursor-pointer flex flex-col items-center select-none"
               >
-                {/* Phone: app-style tile (icon card + label underneath) */}
-                <div className="md:hidden flex flex-col items-center text-center gap-1.5">
-                  <div
-                    className={`w-full aspect-square rounded-2xl bg-gradient-to-b ${category.color} border flex items-center justify-center text-[34px] ${
-                      isSelected ? 'border-brand-green ring-2 ring-brand-green/40' : 'border-stone-200/60'
-                    }`}
-                  >
-                    {category.icon}
-                  </div>
-                  <h3 className="text-[11px] font-bold text-content-primary leading-tight line-clamp-2">
-                    {category.name}
-                  </h3>
-                </div>
-
-                {/* Tablet / Laptop: website card */}
+                {/* Category Image Box with Soft Pastel Background */}
                 <div
-                  className={`hidden md:block rounded-2xl p-4 bg-gradient-to-b ${category.color} border transition-all duration-200 relative overflow-hidden shadow-2xs hover:shadow-card ${
+                  style={{ backgroundColor: category.bgColor || '#F4F6F8' }}
+                  className={`w-full aspect-square rounded-2xl p-2 sm:p-3 flex items-center justify-center relative overflow-hidden transition-all duration-200 border ${
                     isSelected
-                      ? 'ring-2 ring-brand-green border-brand-green shadow-xs'
-                      : 'border-stone-200/70 hover:border-stone-300'
+                      ? 'border-[#0C831F] ring-2 ring-[#0C831F]/30 shadow-sm'
+                      : 'border-stone-200/80 hover:border-stone-300 hover:shadow-sm'
                   }`}
                 >
-                  <div className="flex flex-col items-center text-center space-y-2 relative z-10">
-                    <div className="w-16 h-16 rounded-2xl bg-white shadow-2xs flex items-center justify-center text-4xl group-hover:scale-105 transition-transform duration-200">
-                      {category.icon}
-                    </div>
-                    <div>
-                      <h3 className="text-xs lg:text-sm font-bold text-content-primary line-clamp-1 group-hover:text-brand-green transition-colors leading-tight">
-                        {category.name.split('&')[0].trim()}
-                      </h3>
-                      <p className="text-[10px] text-content-secondary mt-0.5 font-medium">
-                        {category.itemCount}
-                      </p>
-                    </div>
-                    {isSelected && (
-                      <span className="text-[9px] font-bold text-brand-green bg-white px-1.5 py-0.5 rounded-full shadow-2xs">
-                        Active
-                      </span>
-                    )}
-                  </div>
+                  {category.image ? (
+                    <img
+                      src={category.image}
+                      alt={displayName}
+                      loading="lazy"
+                      className="w-full h-full object-contain rounded-xl drop-shadow-2xs group-hover:scale-108 transition-transform duration-300"
+                      onError={(e) => {
+                        e.target.style.display = 'none';
+                        if (e.target.nextSibling) e.target.nextSibling.style.display = 'block';
+                      }}
+                    />
+                  ) : null}
+
+                  {/* Fallback emoji if image missing */}
+                  <span
+                    style={{ display: category.image ? 'none' : 'block' }}
+                    className="text-3xl sm:text-4xl"
+                  >
+                    {category.icon}
+                  </span>
+
+                  {isSelected && (
+                    <span className="absolute top-1.5 right-1.5 bg-[#0C831F] text-white text-[9px] font-black px-1.5 py-0.5 rounded-full shadow-xs">
+                      ✓
+                    </span>
+                  )}
                 </div>
+
+                {/* Category Label Underneath */}
+                <h3 className="mt-1.5 sm:mt-2 text-[11px] sm:text-xs md:text-sm font-bold text-stone-900 group-hover:text-[#0C831F] text-center leading-snug line-clamp-2 max-w-[95%] transition-colors">
+                  {displayName}
+                </h3>
               </motion.div>
             );
           })}

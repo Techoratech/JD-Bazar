@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { CATEGORIES } from '../data/products';
 
 export default function CategoryNavStrip({
@@ -7,12 +8,15 @@ export default function CategoryNavStrip({
   activeFilter,
   onSelectFilter
 }) {
+  const { t, i18n } = useTranslation();
+  const currentLang = i18n.language || 'hi';
+
   const FILTERS = [
-    { id: "all", label: "All Items" },
-    { id: "fast", label: "⚡ 8 Mins" },
-    { id: "discount", label: "🏷️ 20%+ OFF" },
-    { id: "bestseller", label: "🔥 Top Sellers" },
-    { id: "fresh", label: "🌿 Farm Fresh" }
+    { id: "all", label_hi: "सभी सामान", label_en: "All Items" },
+    { id: "fast", label_hi: "⚡ एक्सप्रेस", label_en: "⚡ Express" },
+    { id: "discount", label_hi: "🏷️ 20%+ छूट", label_en: "🏷️ 20%+ OFF" },
+    { id: "bestseller", label_hi: "🔥 बेस्टसेलर", label_en: "🔥 Top Sellers" },
+    { id: "fresh", label_hi: "🌿 ताज़ा मंडी", label_en: "🌿 Farm Fresh" }
   ];
 
   return (
@@ -30,11 +34,19 @@ export default function CategoryNavStrip({
               }`}
             >
               <span>🛍️</span>
-              <span>All Aisles</span>
+              <span>{currentLang === 'hi' ? 'सभी सामान' : 'All Aisles'}</span>
             </button>
 
             {CATEGORIES.slice(0, 8).map((cat) => {
               const isSelected = selectedCategory === cat.id;
+              const displayName = currentLang === 'hi'
+                ? (cat.name_hi || cat.name || cat.name_en || '')
+                : (cat.name_en || cat.name || cat.name_hi || '');
+
+              const shortName = displayName.includes('&')
+                ? displayName.split('&')[0].trim()
+                : displayName;
+
               return (
                 <button
                   key={cat.id}
@@ -46,7 +58,7 @@ export default function CategoryNavStrip({
                   }`}
                 >
                   <span>{cat.icon}</span>
-                  <span>{cat.name.split('&')[0].trim()}</span>
+                  <span>{shortName}</span>
                 </button>
               );
             })}
@@ -66,7 +78,7 @@ export default function CategoryNavStrip({
                       : 'bg-white text-stone-600 border-stone-200 hover:border-stone-300'
                   }`}
                 >
-                  {f.label}
+                  {currentLang === 'hi' ? f.label_hi : f.label_en}
                 </button>
               );
             })}
