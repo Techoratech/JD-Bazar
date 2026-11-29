@@ -47,15 +47,81 @@ export const SITE_CONFIG = {
     display: "Taranagar, 331304"
   },
 
-  // Serviceable Pincodes List (add more as expansion happens)
-  serviceablePincodes: ["331304"], // [EDITABLE] Add new pincodes here e.g. ["331304", "331001"]
+  // Coverage: Pan-India Delivery (All Over India)
+  coverage: "Pan-India (All Over India)",
 
-  // Dropdown City Options
+  // All 28 Indian States & 8 Union Territories
+  indianStates: [
+    "Andhra Pradesh",
+    "Arunachal Pradesh",
+    "Assam",
+    "Bihar",
+    "Chhattisgarh",
+    "Goa",
+    "Gujarat",
+    "Haryana",
+    "Himachal Pradesh",
+    "Jharkhand",
+    "Karnataka",
+    "Kerala",
+    "Madhya Pradesh",
+    "Maharashtra",
+    "Manipur",
+    "Meghalaya",
+    "Mizoram",
+    "Nagaland",
+    "Odisha",
+    "Punjab",
+    "Rajasthan",
+    "Sikkim",
+    "Tamil Nadu",
+    "Telangana",
+    "Tripura",
+    "Uttar Pradesh",
+    "Uttarakhand",
+    "West Bengal",
+    "Andaman and Nicobar Islands",
+    "Chandigarh",
+    "Dadra and Nagar Haveli and Daman and Diu",
+    "Delhi NCR",
+    "Jammu and Kashmir",
+    "Ladakh",
+    "Lakshadweep",
+    "Puducherry"
+  ],
+
+  // Popular Quick-Select Cities across India
+  popularCities: [
+    { city: "Taranagar", state: "Rajasthan", pincode: "331304" },
+    { city: "Jaipur", state: "Rajasthan", pincode: "302001" },
+    { city: "Churu", state: "Rajasthan", pincode: "331001" },
+    { city: "Delhi", state: "Delhi NCR", pincode: "110001" },
+    { city: "Noida", state: "Uttar Pradesh", pincode: "201301" },
+    { city: "Gurugram", state: "Haryana", pincode: "122001" },
+    { city: "Mumbai", state: "Maharashtra", pincode: "400001" },
+    { city: "Pune", state: "Maharashtra", pincode: "411001" },
+    { city: "Bengaluru", state: "Karnataka", pincode: "560001" },
+    { city: "Kolkata", state: "West Bengal", pincode: "700001" },
+    { city: "Lucknow", state: "Uttar Pradesh", pincode: "226001" },
+    { city: "Patna", state: "Bihar", pincode: "800001" },
+    { city: "Chandigarh", state: "Chandigarh", pincode: "160017" },
+    { city: "Ahmedabad", state: "Gujarat", pincode: "380001" },
+    { city: "Hyderabad", state: "Telangana", pincode: "500001" }
+  ],
+
+  // Serviceable Pincodes List (empty means all valid Indian pincodes are serviceable)
+  serviceablePincodes: [], 
+
+  // Available Cities List for backward compatibility
   availableCities: [
     { city: "Taranagar", district: "Churu", state: "Rajasthan", pincode: "331304", serviceable: true },
-    { city: "Churu", district: "Churu", state: "Rajasthan", pincode: "331001", serviceable: false },
-    { city: "Rajgarh (Sadulpur)", district: "Churu", state: "Rajasthan", pincode: "331023", serviceable: false },
-    { city: "Sardarshahar", district: "Churu", state: "Rajasthan", pincode: "331403", serviceable: false },
+    { city: "Jaipur", district: "Jaipur", state: "Rajasthan", pincode: "302001", serviceable: true },
+    { city: "Churu", district: "Churu", state: "Rajasthan", pincode: "331001", serviceable: true },
+    { city: "Delhi NCR", district: "Central Delhi", state: "Delhi NCR", pincode: "110001", serviceable: true },
+    { city: "Mumbai", district: "Mumbai City", state: "Maharashtra", pincode: "400001", serviceable: true },
+    { city: "Bengaluru", district: "Bengaluru Urban", state: "Karnataka", pincode: "560001", serviceable: true },
+    { city: "Patna", district: "Patna", state: "Bihar", pincode: "800001", serviceable: true },
+    { city: "Lucknow", district: "Lucknow", state: "Uttar Pradesh", pincode: "226001", serviceable: true }
   ],
 
   // Delivery & Charges
@@ -80,11 +146,12 @@ export const SITE_CONFIG = {
   }
 };
 
-// Helper: check if pincode is serviceable
+// Helper: check if pincode is serviceable (Any valid 6-digit Indian pincode is serviceable across India)
 export const isPincodeServiceable = (pincode) => {
   if (!pincode) return false;
   const cleanPin = String(pincode).trim();
-  return SITE_CONFIG.serviceablePincodes.includes(cleanPin);
+  // Valid Indian 6-digit pincode starts with digits 1-9
+  return /^[1-9][0-9]{5}$/.test(cleanPin);
 };
 
 // Helper: generate WhatsApp click-to-chat URL with pre-filled message

@@ -241,21 +241,36 @@ export default function CartDrawer({
                             Express Doorstep Delivery
                           </h4>
                           <p className="text-[11px] text-stone-500 font-medium">
-                            Shipment of {cartItems.length} items confirmed via WhatsApp
+                            All Over India • Order confirmed on WhatsApp
                           </p>
                         </div>
                       </div>
+                      <span className="text-[10px] font-black uppercase text-brand-green bg-brand-green-light px-2 py-0.5 rounded-full">
+                        PAN-INDIA
+                      </span>
                     </div>
 
                     {/* Address Line */}
-                    <div className="pt-2.5 border-t border-stone-100 flex items-start justify-between gap-2 text-xs">
-                      <div className="flex items-start gap-2 min-w-0">
+                    <div className="pt-2.5 border-t border-stone-100 flex items-start justify-between gap-2.5 text-xs">
+                      <div className="flex items-start gap-2.5 min-w-0">
                         <MapPin className="w-4 h-4 text-brand-green flex-shrink-0 mt-0.5" />
                         <div className="min-w-0">
-                          <p className="font-bold text-stone-800 leading-tight">
-                            Delivering to:
-                          </p>
-                          <p className="text-[11px] text-stone-500 truncate mt-0.5">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <p className="font-bold text-stone-900 leading-tight">
+                              {selectedLocation?.addressDetails?.name || 'Delivery Address'}
+                            </p>
+                            {selectedLocation?.addressDetails?.phone && (
+                              <span className="text-[10px] font-mono text-stone-500">
+                                (📞 {selectedLocation.addressDetails.phone})
+                              </span>
+                            )}
+                            {selectedLocation?.addressDetails?.type && (
+                              <span className="text-[9px] font-black uppercase bg-stone-100 text-stone-700 px-1.5 py-0.5 rounded">
+                                {selectedLocation.addressDetails.type}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-stone-600 line-clamp-2 mt-1">
                             {selectedLocation?.fullAddress || selectedLocation?.sub || SITE_CONFIG.defaultLocation.display}
                           </p>
                         </div>
@@ -263,9 +278,9 @@ export default function CartDrawer({
 
                       <button
                         onClick={onOpenLocation}
-                        className="text-xs font-black text-brand-green hover:underline flex-shrink-0"
+                        className="text-xs font-black text-brand-green hover:underline flex-shrink-0 bg-brand-green-light px-2.5 py-1 rounded-lg transition-colors"
                       >
-                        Change
+                        {selectedLocation?.addressDetails?.street ? 'Change' : '+ Set Address'}
                       </button>
                     </div>
                   </div>
