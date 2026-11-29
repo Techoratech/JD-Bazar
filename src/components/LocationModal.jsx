@@ -6,8 +6,6 @@ import {
   X,
   Check,
   Plus,
-  AlertTriangle,
-  MessageCircle,
   Home,
   Briefcase,
   Tag,
@@ -17,10 +15,12 @@ import {
   Phone,
   User,
   Search,
-  Sparkles
+  Sparkles,
+  ChevronDown
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { SITE_CONFIG, isPincodeServiceable, getWhatsAppUrl } from '../config/siteConfig';
+import { SITE_CONFIG, isPincodeServiceable, formatPrice } from '../config/siteConfig';
+import { INDIAN_STATES_AND_CITIES, ALL_INDIAN_STATES, getCitiesForState } from '../data/indiaLocations';
 import useIsMobile from '../hooks/useIsMobile';
 
 export default function LocationModal({
@@ -33,31 +33,30 @@ export default function LocationModal({
   const { t, i18n } = useTranslation();
   const currentLang = i18n.language || 'en';
 
-  // Mode: 'list' (pick/check pincode) or 'form' (add/edit address)
-  const [viewMode, setViewMode] = useState('list');
+  // Active View Mode: 'list' (saved addresses & quick pick) or 'form' (add/edit address)
+  const [viewMode, setViewMode] = useState('form');
   const [isDetecting, setIsDetecting] = useState(false);
-  const [gpsError, setGpsError] = useState('');
+  const [gpsStatus, setGpsStatus] = useState({ state: 'idle', message: '', data: null });
   const [editingAddressId, setEditingAddressId] = useState(null);
 
-  // Quick Pincode checker state
-  const [inputPincode, setInputPincode] = useState('');
-  const [pincodeCheckResult, setPincodeCheckResult] = useState(null);
-  const [isLookingUpPincode, setIsLookingUpPincode] = useState(false);
+  // Address form fields with Pan-India state & city dropdowns
+  const [selectedState, setSelectedState] = useState('Rajasthan');
+  const [selectedCity, setSelectedCity] = useState('Taranagar');
+  const [isCustomCity, setIsCustomCity] = useState(false);
+  const [customCityText, setCustomCityText] = useState('');
 
-  // Address form fields
   const [formData, setFormData] = useState({
     name: '',
     phone: '',
     houseNo: '',
     street: '',
     landmark: '',
-    city: SITE_CONFIG.defaultLocation.city,
-    state: SITE_CONFIG.defaultLocation.state,
-    pincode: SITE_CONFIG.defaultLocation.pincode,
+    pincode: '331304',
     type: 'Home',
     isDefault: true
   });
   const [formErrors, setFormErrors] = useState({});
+  const [isLookingUpPincode, setIsLookingUpPincode] = useState(false);
 
   // Saved addresses from localStorage
   const [savedAddresses, setSavedAddresses] = useState(() => {
@@ -70,7 +69,6 @@ export default function LocationModal({
     } catch (e) {
       console.error(e);
     }
-    // Default initial Taranagar address
     return [
       {
         id: 'addr_default_1',
@@ -79,16 +77,16 @@ export default function LocationModal({
         houseNo: 'Ward No. 11',
         street: 'Near Main Market',
         landmark: 'Bus Stand',
-        city: SITE_CONFIG.defaultLocation.city,
-        state: SITE_CONFIG.defaultLocation.state,
-        pincode: SITE_CONFIG.defaultLocation.pincode,
+        city: 'Taranagar',
+        state: 'Rajasthan',
+        pincode: '331304',
         type: 'Home',
         isDefault: true
       }
     ];
   });
 
-  // Persist addresses
+  // Keep localStorage updated
   useEffect(() => {
     try {
       localStorage.setItem('jd_bazar_addresses', JSON.stringify(savedAddresses));
@@ -97,221 +95,198 @@ export default function LocationModal({
     }
   }, [savedAddresses]);
 
-  if (!isOpen) return null;
+  // When state changes, update city list and default city
+  const citiesInState = getCitiesForState(selectedState);
 
-  // Auto-lookup city & state from 6-digit Indian Pincode via India Post Postal API
-  const lookupPincodeInfo = async (pin, updateForm = false) => {
-    if (!/^[1-9][0-9]{5}$/.test(pin)) return null;
-    setIsLookingUpPincode(true);
-    try {
-      const response = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
-      const data = await response.json();
-      setIsLookingUpPincode(false);
-      if (Array.isArray(data) && data[0]?.Status === 'Success' && data[0].PostOffice?.length > 0) {
-        const po = data[0].PostOffice[0];
-        const cityFound = po.District || po.Block || po.Circle || po.Name;
-        const stateFound = po.State || '';
-
-        if (updateForm) {
-          setFormData((prev) => ({
-            ...prev,
-            city: cityFound || prev.city,
-            state: stateFound || prev.state
-          }));
-        }
-        return { city: cityFound, state: stateFound, district: po.District };
-      }
-    } catch (err) {
-      console.warn("Pincode lookup error:", err);
-      setIsLookingUpPincode(false);
+  const handleStateChange = (newState) => {
+    setSelectedState(newState);
+    const newCities = getCitiesForState(newState);
+    if (newCities.length > 0) {
+      setSelectedCity(newCities[0]);
+      setIsCustomCity(false);
+    } else {
+      setSelectedCity('Other');
+      setIsCustomCity(true);
     }
-    return null;
   };
 
-  // Handle GPS location with reverse geocoding
+  if (!isOpen) return null;
+
+  // Real-time GPS Detection with BigDataCloud Reverse Geocoding (CORS-friendly, accurate in India)
   const handleDetectGPS = () => {
     setIsDetecting(true);
-    setGpsError('');
+    setGpsStatus({ state: 'detecting', message: currentLang === 'hi' ? 'लाइव GPS स्थान खोज रहे हैं...' : 'Detecting your live GPS location...' });
 
     if (typeof navigator !== 'undefined' && navigator.geolocation) {
       navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const lat = pos.coords.latitude;
-          const lon = pos.coords.longitude;
+        async (position) => {
+          const lat = position.coords.latitude;
+          const lon = position.coords.longitude;
 
           try {
-            // Attempt reverse geocoding using OpenStreetMap Nominatim
+            // Call BigDataCloud reverse geocode client (free, client-side, CORS enabled)
             const res = await fetch(
-              `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=18&addressdetails=1`
+              `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`
             );
             const data = await res.json();
-            const addr = data?.address || {};
 
-            const detectedCity = addr.city || addr.town || addr.village || addr.suburb || addr.county || SITE_CONFIG.defaultLocation.city;
-            const detectedState = addr.state || SITE_CONFIG.defaultLocation.state;
-            const detectedPincode = addr.postcode?.replace(/\D/g, '') || SITE_CONFIG.defaultLocation.pincode;
-            const detectedRoad = addr.road || addr.neighbourhood || addr.suburb || 'Near Current Location';
+            const detectedCity = data.city || data.locality || data.principalSubdivision || 'Detected City';
+            let detectedState = data.principalSubdivision || 'Rajasthan';
+            const detectedPincode = data.postcode?.replace(/\D/g, '') || '';
+            const detectedRoad = data.locality || data.plusCode || 'Current Location';
+
+            // Match state in list
+            const matchedState = ALL_INDIAN_STATES.find(
+              (s) => s.toLowerCase() === detectedState.toLowerCase() || detectedState.toLowerCase().includes(s.toLowerCase())
+            ) || ALL_INDIAN_STATES[0];
+
+            setSelectedState(matchedState);
+
+            // Check if detected city matches state cities
+            const stateCities = getCitiesForState(matchedState);
+            const matchedCity = stateCities.find(
+              (c) => c.toLowerCase() === detectedCity.toLowerCase()
+            );
+
+            if (matchedCity) {
+              setSelectedCity(matchedCity);
+              setIsCustomCity(false);
+            } else {
+              setSelectedCity('Other');
+              setIsCustomCity(true);
+              setCustomCityText(detectedCity);
+            }
+
+            if (detectedPincode && detectedPincode.length === 6) {
+              setFormData((prev) => ({ ...prev, pincode: detectedPincode }));
+            }
+
+            // Create location object
+            const locationName = `${detectedCity}${detectedPincode ? `, ${detectedPincode}` : ''}`;
+            const fullAddress = `${detectedRoad}, ${detectedCity}, ${matchedState}${detectedPincode ? ' - ' + detectedPincode : ''}`;
 
             const newLoc = {
-              name: `${detectedCity}, ${detectedPincode}`,
+              name: locationName,
               sub: `${detectedRoad}, ${detectedCity}`,
-              fullAddress: `${detectedRoad}, ${detectedCity}, ${detectedState} - ${detectedPincode}`,
+              fullAddress,
+              addressDetails: {
+                name: formData.name || 'Guest Customer',
+                phone: formData.phone || '',
+                houseNo: '',
+                street: detectedRoad,
+                landmark: 'Detected via GPS',
+                city: detectedCity,
+                state: matchedState,
+                pincode: detectedPincode || '331304',
+                type: 'Home'
+              },
               city: detectedCity,
-              state: detectedState,
-              pincode: detectedPincode,
-              time: "Express",
+              state: matchedState,
+              pincode: detectedPincode || '331304',
+              time: 'Express',
               latitude: lat,
               longitude: lon
             };
 
             setIsDetecting(false);
+            setGpsStatus({
+              state: 'success',
+              message: `✓ ${detectedCity}, ${matchedState} (${detectedPincode || 'GPS'})`,
+              data: newLoc
+            });
+
+            // Automatically apply location
             onSelectLocation(newLoc);
-            onClose();
           } catch (e) {
-            // Fallback gracefully
+            console.warn("Reverse geocode failed:", e);
             setIsDetecting(false);
-            const defaultLoc = {
-              name: `${SITE_CONFIG.defaultLocation.city}, ${SITE_CONFIG.defaultLocation.pincode}`,
-              sub: `${SITE_CONFIG.defaultLocation.locality}, ${SITE_CONFIG.defaultLocation.state}`,
-              fullAddress: `${SITE_CONFIG.defaultLocation.locality}, ${SITE_CONFIG.defaultLocation.city}, ${SITE_CONFIG.defaultLocation.state} - ${SITE_CONFIG.defaultLocation.pincode}`,
-              city: SITE_CONFIG.defaultLocation.city,
-              state: SITE_CONFIG.defaultLocation.state,
-              pincode: SITE_CONFIG.defaultLocation.pincode,
-              time: "Express",
-              latitude: lat,
-              longitude: lon
-            };
-            onSelectLocation(defaultLoc);
-            onClose();
+            setGpsStatus({
+              state: 'error',
+              message: currentLang === 'hi' ? 'GPS पता नहीं लगा सका। कृपया नीचे राज्य व शहर चुनें।' : 'Could not resolve address. Please select State & City below.'
+            });
           }
         },
         (err) => {
-          console.warn("GPS detection failed or denied:", err);
+          console.warn("GPS Permission or Device Error:", err);
           setIsDetecting(false);
-          setGpsError(currentLang === 'hi' ? 'GPS अनुमति नहीं मिली। कृपया नीचे अपना पता दर्ज करें।' : 'Location access denied. Please enter your address below.');
+          let errMsg = currentLang === 'hi' ? 'GPS अनुमति अस्वीकार कर दी गई।' : 'Location permission denied by browser.';
+          if (err.code === 2) errMsg = currentLang === 'hi' ? 'GPS सिग्नल नहीं मिला।' : 'GPS signal unavailable.';
+          if (err.code === 3) errMsg = currentLang === 'hi' ? 'GPS का समय समाप्त हो गया।' : 'Location request timed out.';
+          setGpsStatus({ state: 'error', message: errMsg });
         },
-        { timeout: 8000, enableHighAccuracy: true }
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
       );
     } else {
       setIsDetecting(false);
-      setGpsError(currentLang === 'hi' ? 'आपके डिवाइस में GPS उपलब्ध नहीं है।' : 'Geolocation not supported by device.');
-    }
-  };
-
-  // Check pincode serviceability
-  const handleCheckPincode = async (e) => {
-    e?.preventDefault();
-    const pin = inputPincode.trim();
-    if (pin.length !== 6 || !/^[1-9][0-9]{5}$/.test(pin)) {
-      setPincodeCheckResult({
-        serviceable: false,
-        invalidFormat: true,
-        message: currentLang === 'hi' ? 'कृपया सही 6 अंकों का भारतीय पिनकोड दर्ज करें' : 'Please enter a valid 6-digit Indian pincode'
+      setGpsStatus({
+        state: 'error',
+        message: currentLang === 'hi' ? 'आपके डिवाइस में GPS समर्थित नहीं है।' : 'Geolocation not supported by device.'
       });
-      return;
     }
-
-    const serviceable = isPincodeServiceable(pin);
-    const lookup = await lookupPincodeInfo(pin);
-
-    setPincodeCheckResult({
-      serviceable,
-      invalidFormat: false,
-      city: lookup?.city || '',
-      state: lookup?.state || '',
-      pincode: pin
-    });
   };
 
-  // Quick apply pincode from check result
-  const handleApplyCheckedPincode = () => {
-    if (!pincodeCheckResult?.pincode) return;
-    const pin = pincodeCheckResult.pincode;
-    const cityName = pincodeCheckResult.city || 'India';
-    const stateName = pincodeCheckResult.state || '';
+  // Pincode lookup via India Post Postal API
+  const handlePincodeChange = async (e) => {
+    const val = e.target.value.replace(/\D/g, '');
+    setFormData((prev) => ({ ...prev, pincode: val }));
 
-    const newLoc = {
-      name: `${cityName}, ${pin}`,
-      sub: stateName ? `${stateName}, India` : 'All Over India Delivery',
-      fullAddress: `${cityName}, ${stateName} - ${pin}`,
-      city: cityName,
-      state: stateName,
-      pincode: pin,
-      time: "Express"
-    };
+    if (val.length === 6 && /^[1-9][0-9]{5}$/.test(val)) {
+      setIsLookingUpPincode(true);
+      try {
+        const res = await fetch(`https://api.postalpincode.in/pincode/${val}`);
+        const data = await res.json();
+        setIsLookingUpPincode(false);
 
-    onSelectLocation(newLoc);
-    onClose();
+        if (Array.isArray(data) && data[0]?.Status === 'Success' && data[0]?.PostOffice?.length > 0) {
+          const po = data[0].PostOffice[0];
+          const postState = po.State;
+          const postDistrict = po.District || po.Name;
+
+          // Match state
+          const matchedSt = ALL_INDIAN_STATES.find(
+            (s) => s.toLowerCase() === postState?.toLowerCase() || postState?.toLowerCase().includes(s.toLowerCase())
+          );
+
+          if (matchedSt) {
+            setSelectedState(matchedSt);
+            const stateCities = getCitiesForState(matchedSt);
+            const matchedC = stateCities.find(
+              (c) => c.toLowerCase() === postDistrict?.toLowerCase()
+            );
+
+            if (matchedC) {
+              setSelectedCity(matchedC);
+              setIsCustomCity(false);
+            } else {
+              setSelectedCity('Other');
+              setIsCustomCity(true);
+              setCustomCityText(postDistrict);
+            }
+          }
+        }
+      } catch (err) {
+        console.warn("Pincode API lookup error:", err);
+        setIsLookingUpPincode(false);
+      }
+    }
   };
 
-  // Quick pick from Popular Cities chip
-  const handleSelectPopularCity = (cityObj) => {
-    const newLoc = {
-      name: `${cityObj.city}, ${cityObj.pincode}`,
-      sub: `${cityObj.state}, India`,
-      fullAddress: `${cityObj.city}, ${cityObj.state} - ${cityObj.pincode}`,
-      city: cityObj.city,
-      state: cityObj.state,
-      pincode: cityObj.pincode,
-      time: "Express"
-    };
-    onSelectLocation(newLoc);
-    onClose();
-  };
-
-  // Open Form to Add New Address
-  const handleOpenAddForm = () => {
-    setEditingAddressId(null);
-    setFormData({
-      name: '',
-      phone: '',
-      houseNo: '',
-      street: '',
-      landmark: '',
-      city: SITE_CONFIG.defaultLocation.city,
-      state: SITE_CONFIG.defaultLocation.state,
-      pincode: SITE_CONFIG.defaultLocation.pincode,
-      type: 'Home',
-      isDefault: true
-    });
-    setFormErrors({});
-    setViewMode('form');
-  };
-
-  // Open Form to Edit an Existing Address
-  const handleOpenEditForm = (addr, e) => {
-    e.stopPropagation();
-    setEditingAddressId(addr.id);
-    setFormData({
-      name: addr.name || '',
-      phone: addr.phone || '',
-      houseNo: addr.houseNo || '',
-      street: addr.street || '',
-      landmark: addr.landmark || '',
-      city: addr.city || SITE_CONFIG.defaultLocation.city,
-      state: addr.state || SITE_CONFIG.defaultLocation.state,
-      pincode: addr.pincode || SITE_CONFIG.defaultLocation.pincode,
-      type: addr.type || 'Home',
-      isDefault: Boolean(addr.isDefault)
-    });
-    setFormErrors({});
-    setViewMode('form');
-  };
-
-  // Save or Update Address
+  // Save / Update Address Form Submission
   const handleSaveAddress = (e) => {
     e.preventDefault();
+    const finalCity = isCustomCity ? customCityText.trim() : selectedCity;
     const errors = {};
-    if (!formData.name.trim()) errors.name = currentLang === 'hi' ? 'पूरा नाम दर्ज करें' : 'Full Name is required';
+
+    if (!formData.name.trim()) errors.name = currentLang === 'hi' ? 'पूरा नाम लिखें' : 'Full Name is required';
     const cleanPhone = formData.phone.replace(/\D/g, '');
     if (!cleanPhone || cleanPhone.length !== 10) {
-      errors.phone = currentLang === 'hi' ? '10 अंकों का सही मोबाइल नंबर दर्ज करें' : 'Valid 10-digit mobile number required';
+      errors.phone = currentLang === 'hi' ? '10 अंकों का वैध मोबाइल नंबर दर्ज करें' : 'Valid 10-digit mobile number required';
     }
-    if (!formData.street.trim()) errors.street = currentLang === 'hi' ? 'गली, मोहल्ला या सड़क का नाम दर्ज करें' : 'Street / Area is required';
-    if (!formData.city.trim()) errors.city = currentLang === 'hi' ? 'शहर का नाम दर्ज करें' : 'City is required';
-    if (!formData.state.trim()) errors.state = currentLang === 'hi' ? 'राज्य चुनें' : 'State is required';
+    if (!formData.street.trim()) errors.street = currentLang === 'hi' ? 'गली / मोहल्ला / सड़क दर्ज करें' : 'Street / Area is required';
+    if (!finalCity) errors.city = currentLang === 'hi' ? 'शहर का नाम चुनें या दर्ज करें' : 'City is required';
+    if (!selectedState) errors.state = currentLang === 'hi' ? 'राज्य चुनें' : 'State is required';
     if (!formData.pincode.trim() || !/^[1-9][0-9]{5}$/.test(formData.pincode.trim())) {
-      errors.pincode = currentLang === 'hi' ? 'सही 6 अंकों का भारतीय पिनकोड दर्ज करें' : 'Valid 6-digit Indian pincode required';
+      errors.pincode = currentLang === 'hi' ? '6-अंकों का भारतीय पिनकोड दर्ज करें' : 'Valid 6-digit Indian pincode required';
     }
 
     if (Object.keys(errors).length > 0) {
@@ -319,24 +294,26 @@ export default function LocationModal({
       return;
     }
 
-    let updatedList;
-    let savedAddrObj;
+    const savedAddrObj = {
+      id: editingAddressId || `addr_${Date.now()}`,
+      name: formData.name.trim(),
+      phone: cleanPhone,
+      houseNo: formData.houseNo.trim(),
+      street: formData.street.trim(),
+      landmark: formData.landmark.trim(),
+      city: finalCity,
+      state: selectedState,
+      pincode: formData.pincode.trim(),
+      type: formData.type || 'Home',
+      isDefault: Boolean(formData.isDefault)
+    };
 
+    let updatedList;
     if (editingAddressId) {
-      // Update existing address
-      savedAddrObj = {
-        id: editingAddressId,
-        ...formData
-      };
       updatedList = savedAddresses.map((a) =>
         a.id === editingAddressId ? savedAddrObj : formData.isDefault ? { ...a, isDefault: false } : a
       );
     } else {
-      // Create new address
-      savedAddrObj = {
-        id: `addr_${Date.now()}`,
-        ...formData
-      };
       updatedList = formData.isDefault
         ? savedAddresses.map((a) => ({ ...a, isDefault: false }))
         : [...savedAddresses];
@@ -345,28 +322,26 @@ export default function LocationModal({
 
     setSavedAddresses(updatedList);
 
-    // Format readable full address string for invoice & WhatsApp
-    const landmarkPart = savedAddrObj.landmark ? `, Near ${savedAddrObj.landmark}` : '';
+    // Build standard readable full address string
     const housePart = savedAddrObj.houseNo ? `${savedAddrObj.houseNo}, ` : '';
-    const fullAddrString = `${savedAddrObj.name} | 📞 ${savedAddrObj.phone} | ${housePart}${savedAddrObj.street}${landmarkPart}, ${savedAddrObj.city}, ${savedAddrObj.state} - ${savedAddrObj.pincode}`;
+    const landmarkPart = savedAddrObj.landmark ? `, Near ${savedAddrObj.landmark}` : '';
+    const fullAddress = `${savedAddrObj.name} | 📞 ${savedAddrObj.phone} | ${housePart}${savedAddrObj.street}${landmarkPart}, ${savedAddrObj.city}, ${savedAddrObj.state} - ${savedAddrObj.pincode}`;
 
-    // Apply as active delivery location
     onSelectLocation({
       name: `${savedAddrObj.city}, ${savedAddrObj.pincode}`,
       sub: `${housePart}${savedAddrObj.street}`,
-      fullAddress: fullAddrString,
+      fullAddress,
       addressDetails: savedAddrObj,
       city: savedAddrObj.city,
       state: savedAddrObj.state,
       pincode: savedAddrObj.pincode,
-      time: "Express"
+      time: 'Express'
     });
 
-    setViewMode('list');
     onClose();
   };
 
-  // Select an existing saved address
+  // Select a saved address with 1 tap
   const handleSelectSavedAddress = (addr) => {
     const updated = savedAddresses.map((a) => ({
       ...a,
@@ -374,24 +349,55 @@ export default function LocationModal({
     }));
     setSavedAddresses(updated);
 
-    const landmarkPart = addr.landmark ? `, Near ${addr.landmark}` : '';
     const housePart = addr.houseNo ? `${addr.houseNo}, ` : '';
-    const fullAddrString = `${addr.name || 'Customer'} | 📞 ${addr.phone || ''} | ${housePart}${addr.street || ''}${landmarkPart}, ${addr.city}, ${addr.state || ''} - ${addr.pincode}`;
+    const landmarkPart = addr.landmark ? `, Near ${addr.landmark}` : '';
+    const fullAddress = `${addr.name || 'Customer'} | 📞 ${addr.phone || ''} | ${housePart}${addr.street || ''}${landmarkPart}, ${addr.city}, ${addr.state || ''} - ${addr.pincode}`;
 
     onSelectLocation({
       name: `${addr.city}, ${addr.pincode}`,
       sub: `${housePart}${addr.street || ''}`,
-      fullAddress: fullAddrString,
+      fullAddress,
       addressDetails: addr,
       city: addr.city,
       state: addr.state,
       pincode: addr.pincode,
-      time: "Express"
+      time: 'Express'
     });
     onClose();
   };
 
-  // Delete an address
+  // Open Edit Form for an existing address
+  const handleOpenEdit = (addr, e) => {
+    e.stopPropagation();
+    setEditingAddressId(addr.id);
+
+    // Match state and city
+    setSelectedState(addr.state || 'Rajasthan');
+    const stateCities = getCitiesForState(addr.state || 'Rajasthan');
+    if (stateCities.includes(addr.city)) {
+      setSelectedCity(addr.city);
+      setIsCustomCity(false);
+    } else {
+      setSelectedCity('Other');
+      setIsCustomCity(true);
+      setCustomCityText(addr.city || '');
+    }
+
+    setFormData({
+      name: addr.name || '',
+      phone: addr.phone || '',
+      houseNo: addr.houseNo || '',
+      street: addr.street || '',
+      landmark: addr.landmark || '',
+      pincode: addr.pincode || '331304',
+      type: addr.type || 'Home',
+      isDefault: Boolean(addr.isDefault)
+    });
+    setFormErrors({});
+    setViewMode('form');
+  };
+
+  // Delete saved address
   const handleDeleteAddress = (id, e) => {
     e.stopPropagation();
     if (savedAddresses.length <= 1) return;
@@ -415,31 +421,25 @@ export default function LocationModal({
           <div className="md:hidden absolute top-2.5 left-1/2 -translate-x-1/2 w-10 h-1 rounded-full bg-stone-300 z-30" />
 
           {/* Modal Header */}
-          <div className="flex items-center justify-between p-4 sm:p-5 border-b border-stone-100 bg-surface-off sticky top-0 z-20">
+          <div className="p-4 sm:p-5 border-b border-stone-100 bg-surface-off sticky top-0 z-20 flex items-center justify-between">
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-black text-stone-900 tracking-tight">
-                  {viewMode === 'form'
-                    ? editingAddressId
-                      ? (currentLang === 'hi' ? 'पता संपादित करें' : 'Edit Delivery Address')
-                      : (currentLang === 'hi' ? 'नया पता जोड़ें' : 'Add New Address')
-                    : (currentLang === 'hi' ? 'डिलीवरी का पता चुनें' : 'Select Delivery Location')}
+                  {currentLang === 'hi' ? 'डिलीवरी का पता चुनें' : 'Delivery Address'}
                 </h3>
                 <span className="text-[10px] font-black uppercase tracking-wider bg-brand-green text-white px-2 py-0.5 rounded-full">
-                  All India
+                  All Over India
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-stone-500 font-medium mt-0.5">
                 {currentLang === 'hi'
-                  ? 'पूरे भारत में एक्सप्रेस डिलीवरी — कोई भी शहर व पिनकोड दर्ज करें'
-                  : 'Pan-India Express Delivery — Enter your address anywhere in India'}
+                  ? 'पूरे भारत में डिलीवरी — राज्य, शहर व पिनकोड चुनें'
+                  : 'Delivering Across India — Select State, City & Pincode'}
               </p>
             </div>
+
             <button
-              onClick={() => {
-                if (viewMode === 'form') setViewMode('list');
-                else onClose();
-              }}
+              onClick={onClose}
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white hover:bg-stone-200 border border-stone-200 flex items-center justify-center text-stone-600 transition-colors"
             >
               <X className="w-4 h-4 stroke-[2.5]" />
@@ -447,248 +447,187 @@ export default function LocationModal({
           </div>
 
           <div className="p-4 sm:p-5 space-y-4">
-            {viewMode === 'list' ? (
-              <>
-                {/* 1. Use My Current Location (GPS) */}
-                <button
-                  onClick={handleDetectGPS}
-                  disabled={isDetecting}
-                  className="w-full flex items-center justify-between p-3.5 rounded-2xl border-2 border-brand-green/30 bg-brand-green-light hover:bg-brand-green/10 transition-all text-left group"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-brand-green text-white flex items-center justify-center shadow-xs flex-shrink-0">
-                      <Navigation className={`w-5 h-5 ${isDetecting ? 'animate-spin' : 'group-hover:rotate-12 transition-transform'}`} />
-                    </div>
-                    <div>
-                      <h4 className="text-xs sm:text-sm font-bold text-brand-green flex items-center gap-1.5">
-                        <span>{isDetecting ? t('location.detecting') : t('location.useGps')}</span>
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500 inline" />
-                      </h4>
-                      <p className="text-[10px] sm:text-[11px] text-stone-600 font-medium">
-                        {currentLang === 'hi' ? 'ऑटोमैटिक पिनकोड व शहर का पता लगाएं' : 'Auto-detect exact pincode & city via GPS'}
-                      </p>
-                    </div>
+            {/* 1. Live GPS Auto-Detection Button (High Priority) */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={handleDetectGPS}
+                disabled={isDetecting}
+                className="w-full flex items-center justify-between p-3.5 rounded-2xl border-2 border-brand-green/30 bg-brand-green-light hover:bg-brand-green/10 transition-all text-left group shadow-xs active:scale-98"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-brand-green text-white flex items-center justify-center shadow-xs flex-shrink-0">
+                    <Navigation className={`w-5 h-5 ${isDetecting ? 'animate-spin' : 'group-hover:rotate-12 transition-transform'}`} />
                   </div>
-                  <span className="text-[10px] font-black text-brand-green bg-white px-2 py-1 rounded-md shadow-2xs flex-shrink-0">
-                    ⚡ {t('common.express') || 'EXPRESS'}
-                  </span>
-                </button>
+                  <div>
+                    <h4 className="text-xs sm:text-sm font-bold text-brand-green flex items-center gap-1.5">
+                      <span>{isDetecting ? (currentLang === 'hi' ? 'लाइव GPS स्थान खोज रहे हैं...' : 'Detecting your live location...') : (currentLang === 'hi' ? 'मेरा वर्तमान स्थान चुनें (GPS)' : 'Detect my exact location (GPS)')}</span>
+                      <Sparkles className="w-3.5 h-3.5 text-amber-500 inline" />
+                    </h4>
+                    <p className="text-[10px] sm:text-[11px] text-stone-600 font-medium">
+                      {currentLang === 'hi' ? '1-क्लिक में सटीक शहर, राज्य व पिनकोड पाएं' : '1-click auto-detect exact City, State & Pincode'}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[10px] font-black text-brand-green bg-white px-2 py-1 rounded-md shadow-2xs flex-shrink-0">
+                  ⚡ GPS
+                </span>
+              </button>
 
-                {gpsError && (
-                  <p className="text-[11px] font-medium text-amber-700 bg-amber-50 border border-amber-200 p-2.5 rounded-xl">
-                    ⚠️ {gpsError}
-                  </p>
-                )}
+              {/* GPS Result Message */}
+              {gpsStatus.state === 'success' && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-brand-green flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Check className="w-4 h-4 stroke-[3] text-brand-green flex-shrink-0" />
+                    <span>{gpsStatus.message}</span>
+                  </div>
+                  <button
+                    onClick={onClose}
+                    className="text-[10px] font-black uppercase underline text-brand-green"
+                  >
+                    Done
+                  </button>
+                </div>
+              )}
 
-                {/* 2. Quick Indian Pincode Check & Auto-Fill */}
-                <div className="bg-surface-off p-3.5 rounded-2xl border border-stone-200 space-y-2.5">
+              {gpsStatus.state === 'error' && (
+                <p className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-medium text-amber-800">
+                  ⚠️ {gpsStatus.message}
+                </p>
+              )}
+            </div>
+
+            {/* View Mode Switcher: [Enter Full Address] vs [Saved Addresses (N)] */}
+            <div className="flex rounded-xl bg-stone-100 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('form');
+                  setEditingAddressId(null);
+                }}
+                className={`flex-1 py-1.5 rounded-lg text-xs font-black transition-all ${
+                  viewMode === 'form' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                {editingAddressId ? (currentLang === 'hi' ? 'पता बदलें' : 'Edit Address') : (currentLang === 'hi' ? 'नया पता दर्ज करें (All India)' : 'Enter Address (All India)')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`flex-1 py-1.5 rounded-lg text-xs font-black transition-all ${
+                  viewMode === 'list' ? 'bg-white text-stone-900 shadow-2xs' : 'text-stone-500 hover:text-stone-800'
+                }`}
+              >
+                {currentLang === 'hi' ? `सहेजे गए पते (${savedAddresses.length})` : `Saved Addresses (${savedAddresses.length})`}
+              </button>
+            </div>
+
+            {viewMode === 'form' ? (
+              /* ===== FULL ADDRESS FORM (All Over India) ===== */
+              <form onSubmit={handleSaveAddress} className="space-y-3">
+                {/* 1. STATE & CITY DROPDOWNS (ALL OVER INDIA) */}
+                <div className="bg-surface-off p-3 rounded-2xl border border-stone-200 space-y-2.5">
                   <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-stone-900 block">
-                      {currentLang === 'hi' ? '6-अंकों का पिनकोड जांचें' : 'Check Any Indian Pincode'}
-                    </label>
+                    <span className="text-xs font-bold text-stone-900">
+                      📍 {currentLang === 'hi' ? 'राज्य व शहर चुनें (पूरा भारत)' : 'Select State & City (All Over India)'}
+                    </span>
                     <span className="text-[10px] text-brand-green font-bold bg-brand-green-light px-2 py-0.5 rounded-md">
-                      ✓ All Over India
+                      Pan-India
                     </span>
                   </div>
 
-                  <div className="flex gap-2">
-                    <div className="relative flex-1">
-                      <input
-                        type="text"
-                        maxLength={6}
-                        placeholder={currentLang === 'hi' ? 'उदा. 331304 या 110001' : 'e.g. 331304, 110001, 400001'}
-                        value={inputPincode}
-                        onChange={(e) => {
-                          const val = e.target.value.replace(/\D/g, '');
-                          setInputPincode(val);
-                          setPincodeCheckResult(null);
-                          if (val.length === 6) {
-                            lookupPincodeInfo(val);
-                          }
-                        }}
-                        className="w-full text-xs font-semibold px-3 py-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green"
-                      />
-                      {isLookingUpPincode && (
-                        <div className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[10px] text-stone-400 font-medium">
-                          Finding...
-                        </div>
-                      )}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {/* STATE DROPDOWN (All 36 Indian States/UTs) */}
+                    <div>
+                      <label className="text-[11px] font-bold text-stone-700 block mb-1">
+                        {currentLang === 'hi' ? 'राज्य (State) *' : 'State *'}
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={selectedState}
+                          onChange={(e) => handleStateChange(e.target.value)}
+                          className="w-full text-xs font-bold p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green appearance-none pr-8 cursor-pointer"
+                        >
+                          {ALL_INDIAN_STATES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-stone-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
                     </div>
-                    <button
-                      onClick={handleCheckPincode}
-                      className="bg-stone-900 text-white font-bold text-xs px-4 py-2.5 rounded-xl hover:bg-black transition-all flex-shrink-0"
-                    >
-                      {t('location.check')}
-                    </button>
+
+                    {/* CITY DROPDOWN (All cities of that state) */}
+                    <div>
+                      <label className="text-[11px] font-bold text-stone-700 block mb-1">
+                        {currentLang === 'hi' ? 'शहर / कस्बा (City) *' : 'City / Town *'}
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={isCustomCity ? 'Other' : selectedCity}
+                          onChange={(e) => {
+                            if (e.target.value === 'Other') {
+                              setIsCustomCity(true);
+                              setSelectedCity('Other');
+                            } else {
+                              setIsCustomCity(false);
+                              setSelectedCity(e.target.value);
+                            }
+                          }}
+                          className="w-full text-xs font-bold p-2.5 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green appearance-none pr-8 cursor-pointer"
+                        >
+                          {citiesInState.map((ct) => (
+                            <option key={ct} value={ct}>
+                              {ct}
+                            </option>
+                          ))}
+                          <option value="Other">+ {currentLang === 'hi' ? 'अन्य शहर / कस्बा टाइप करें' : 'Other / Enter Custom City'}</option>
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-stone-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Feedback on Pincode */}
-                  {pincodeCheckResult && (
-                    <motion.div
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className={`p-3 rounded-xl text-xs space-y-2 ${
-                        pincodeCheckResult.serviceable
-                          ? 'bg-emerald-50 text-brand-green border border-emerald-200'
-                          : 'bg-amber-50 text-stone-800 border border-amber-200'
-                      }`}
-                    >
-                      {pincodeCheckResult.serviceable ? (
-                        <div className="space-y-2">
-                          <div className="flex items-center gap-2 font-bold text-stone-900">
-                            <Check className="w-4 h-4 text-brand-green flex-shrink-0 stroke-[3]" />
-                            <span>
-                              {pincodeCheckResult.city ? `${pincodeCheckResult.city}, ` : ''}
-                              {pincodeCheckResult.state ? `${pincodeCheckResult.state} ` : ''}
-                              ({pincodeCheckResult.pincode}) — Deliverable!
-                            </span>
-                          </div>
-                          <button
-                            onClick={handleApplyCheckedPincode}
-                            className="w-full py-1.5 rounded-lg bg-brand-green text-white font-bold text-xs hover:bg-brand-green-hover transition-colors"
-                          >
-                            {currentLang === 'hi' ? 'इस पिनकोड पर डिलीवर करें' : 'Deliver to this Pincode'}
-                          </button>
-                        </div>
-                      ) : (
-                        <p className="font-semibold text-amber-800">
-                          {pincodeCheckResult.message || t('location.notServiceable')}
-                        </p>
-                      )}
+                  {/* Custom City Text Input (If chosen Other or not in list) */}
+                  {isCustomCity && (
+                    <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}>
+                      <label className="text-[11px] font-bold text-stone-700 block mb-1">
+                        {currentLang === 'hi' ? 'अपना शहर / कस्बा / गाँव लिखें *' : 'Enter your City / Town / Village *'}
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Taranagar, Ratangarh, Muzaffarpur, Noida"
+                        value={customCityText}
+                        onChange={(e) => setCustomCityText(e.target.value)}
+                        className="w-full text-xs font-semibold px-3 py-2 bg-white border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green"
+                      />
                     </motion.div>
                   )}
                 </div>
 
-                {/* 3. Popular City Quick Chips */}
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-bold text-stone-600 block">
-                    {currentLang === 'hi' ? '⚡ लोकप्रिय शहर (1-Tap Select):' : '⚡ Popular Cities (1-Tap Select):'}
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SITE_CONFIG.popularCities.slice(0, 8).map((cityItem) => (
-                      <button
-                        key={cityItem.city}
-                        onClick={() => handleSelectPopularCity(cityItem)}
-                        className="text-[11px] font-bold px-2.5 py-1 rounded-lg border border-stone-200 bg-surface-off hover:border-brand-green hover:bg-brand-green-light hover:text-brand-green transition-all"
-                      >
-                        {cityItem.city} ({cityItem.pincode})
-                      </button>
-                    ))}
+                {/* 2. PINCODE (6-Digit Indian Pincode) */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[11px] font-bold text-stone-800">
+                      {t('location.pincode')} (6 Digits) *
+                    </label>
+                    <span className="text-[10px] text-stone-500 font-medium">
+                      {isLookingUpPincode ? 'Auto-detecting city...' : 'Auto-fills City & State'}
+                    </span>
                   </div>
+                  <input
+                    type="text"
+                    maxLength={6}
+                    placeholder="e.g. 331304, 110001, 800001"
+                    value={formData.pincode}
+                    onChange={handlePincodeChange}
+                    className="w-full text-xs font-bold px-3 py-2.5 bg-surface-off border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green font-mono"
+                  />
+                  {formErrors.pincode && <p className="text-[10px] text-red-500 font-medium mt-0.5">{formErrors.pincode}</p>}
                 </div>
 
-                {/* 4. Saved Addresses List */}
-                <div className="space-y-2.5 pt-2 border-t border-stone-100">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-xs font-black uppercase tracking-wider text-stone-900">
-                      {t('location.savedAddresses')}
-                    </h4>
-                    <button
-                      onClick={handleOpenAddForm}
-                      className="text-xs font-black text-brand-green hover:underline flex items-center gap-1 bg-brand-green-light px-2.5 py-1 rounded-lg"
-                    >
-                      <Plus className="w-3.5 h-3.5 stroke-[3]" />
-                      <span>{t('location.addNewAddress')}</span>
-                    </button>
-                  </div>
-
-                  <div className="space-y-2">
-                    {savedAddresses.map((addr) => {
-                      const isSelected =
-                        selectedLocation?.pincode === addr.pincode &&
-                        (selectedLocation?.sub?.includes(addr.street) ||
-                          selectedLocation?.name?.includes(addr.city));
-
-                      return (
-                        <div
-                          key={addr.id}
-                          onClick={() => handleSelectSavedAddress(addr)}
-                          className={`p-3.5 rounded-2xl border text-left cursor-pointer transition-all flex items-start justify-between gap-3 ${
-                            isSelected
-                              ? 'border-brand-green bg-brand-green-light/40 shadow-xs ring-1 ring-brand-green/30'
-                              : 'border-stone-200 hover:border-stone-300 hover:bg-stone-50'
-                          }`}
-                        >
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-xl bg-white border border-stone-200 flex items-center justify-center flex-shrink-0 mt-0.5 text-stone-700">
-                              {addr.type === 'Work' || addr.type === 'Shop' ? (
-                                <Briefcase className="w-4 h-4 text-stone-700" />
-                              ) : (
-                                <Home className="w-4 h-4 text-brand-green" />
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="text-xs font-black text-stone-900">
-                                  {addr.type || 'Home'}
-                                </span>
-                                {addr.name && (
-                                  <span className="text-[11px] text-stone-600 font-bold">
-                                    • {addr.name}
-                                  </span>
-                                )}
-                                {addr.isDefault && (
-                                  <span className="text-[9px] font-black uppercase text-brand-green bg-white px-1.5 py-0.5 rounded border border-brand-green/30">
-                                    Default
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs text-stone-600 line-clamp-2 mt-1 leading-snug">
-                                {addr.houseNo ? addr.houseNo + ', ' : ''}
-                                {addr.street}
-                                {addr.landmark ? `, Near ${addr.landmark}` : ''}, {addr.city}, {addr.state} - {addr.pincode}
-                              </p>
-                              {addr.phone && (
-                                <p className="text-[11px] text-stone-500 font-mono mt-1 flex items-center gap-1">
-                                  <Phone className="w-3 h-3 text-stone-400" />
-                                  <span>+91 {addr.phone}</span>
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1 flex-shrink-0">
-                            <button
-                              onClick={(e) => handleOpenEditForm(addr, e)}
-                              className="p-1.5 text-stone-500 hover:text-stone-900 hover:bg-white rounded-lg border border-transparent hover:border-stone-200 transition-all"
-                              title="Edit address"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            {savedAddresses.length > 1 && (
-                              <button
-                                onClick={(e) => handleDeleteAddress(addr.id, e)}
-                                className="p-1.5 text-stone-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
-                                title="Delete address"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            {isSelected && (
-                              <span className="w-6 h-6 rounded-full bg-brand-green text-white flex items-center justify-center shadow-xs">
-                                <Check className="w-3.5 h-3.5 stroke-[3]" />
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>
-            ) : (
-              /* ===== FULL ADDRESS FORM (All Over India) ===== */
-              <form onSubmit={handleSaveAddress} className="space-y-3">
-                <div className="bg-brand-green-light/50 border border-brand-green/20 p-2.5 rounded-xl text-xs flex items-center gap-2 text-brand-green font-bold">
-                  <Sparkles className="w-4 h-4 flex-shrink-0" />
-                  <span>
-                    {currentLang === 'hi'
-                      ? 'पूरे भारत में डिलीवरी — अपना पिनकोड, शहर व पूरा पता दर्ज करें'
-                      : 'Delivering All Over India — Enter your exact doorstep address'}
-                  </span>
-                </div>
-
-                {/* Recipient Details */}
+                {/* 3. RECIPIENT NAME & 10-DIGIT MOBILE */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="text-[11px] font-bold text-stone-800 block mb-1">
@@ -698,7 +637,7 @@ export default function LocationModal({
                       <User className="w-3.5 h-3.5 text-stone-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
                         type="text"
-                        placeholder="e.g. Ramesh Sharma"
+                        placeholder="e.g. Rahul Kumar"
                         value={formData.name}
                         onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                         className="w-full text-xs font-semibold pl-8 pr-3 py-2.5 bg-surface-off border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green"
@@ -726,7 +665,7 @@ export default function LocationModal({
                   </div>
                 </div>
 
-                {/* House No & Street */}
+                {/* 4. HOUSE NO & STREET */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="text-[11px] font-bold text-stone-800 block mb-1">
@@ -734,7 +673,7 @@ export default function LocationModal({
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. Flat 402, House No. 12"
+                      placeholder="e.g. Ward No. 11, Flat 3B"
                       value={formData.houseNo}
                       onChange={(e) => setFormData({ ...formData, houseNo: e.target.value })}
                       className="w-full text-xs font-semibold px-3 py-2.5 bg-surface-off border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green"
@@ -747,7 +686,7 @@ export default function LocationModal({
                     </label>
                     <input
                       type="text"
-                      placeholder="e.g. MG Road, Ward 11, Sector 4"
+                      placeholder="e.g. Near Bus Stand, Main Market"
                       value={formData.street}
                       onChange={(e) => setFormData({ ...formData, street: e.target.value })}
                       className="w-full text-xs font-semibold px-3 py-2.5 bg-surface-off border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green"
@@ -756,80 +695,21 @@ export default function LocationModal({
                   </div>
                 </div>
 
-                {/* Landmark */}
+                {/* 5. LANDMARK */}
                 <div>
                   <label className="text-[11px] font-bold text-stone-800 block mb-1">
                     {t('location.landmark')}
                   </label>
                   <input
                     type="text"
-                    placeholder="e.g. Near Government Hospital / City Mall / Main Market"
+                    placeholder="e.g. Near Government School / Shiv Mandir"
                     value={formData.landmark}
                     onChange={(e) => setFormData({ ...formData, landmark: e.target.value })}
                     className="w-full text-xs font-semibold px-3 py-2.5 bg-surface-off border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green"
                   />
                 </div>
 
-                {/* Pincode, City & State (All Over India) */}
-                <div className="grid grid-cols-3 gap-2">
-                  {/* Pincode */}
-                  <div>
-                    <label className="text-[11px] font-bold text-stone-800 block mb-1">
-                      {t('location.pincode')} *
-                    </label>
-                    <input
-                      type="text"
-                      maxLength={6}
-                      placeholder="6 digits"
-                      value={formData.pincode}
-                      onChange={(e) => {
-                        const pin = e.target.value.replace(/\D/g, '');
-                        setFormData({ ...formData, pincode: pin });
-                        if (pin.length === 6) {
-                          lookupPincodeInfo(pin, true);
-                        }
-                      }}
-                      className="w-full text-xs font-bold px-3 py-2.5 bg-surface-off border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green font-mono"
-                    />
-                    {formErrors.pincode && <p className="text-[10px] text-red-500 font-medium mt-0.5">{formErrors.pincode}</p>}
-                  </div>
-
-                  {/* City (Free text for any Indian City) */}
-                  <div>
-                    <label className="text-[11px] font-bold text-stone-800 block mb-1">
-                      {t('location.city')} *
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Taranagar, Jaipur"
-                      value={formData.city}
-                      onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                      className="w-full text-xs font-semibold px-3 py-2.5 bg-surface-off border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green"
-                    />
-                    {formErrors.city && <p className="text-[10px] text-red-500 font-medium mt-0.5">{formErrors.city}</p>}
-                  </div>
-
-                  {/* State (All 36 Indian States/UTs) */}
-                  <div>
-                    <label className="text-[11px] font-bold text-stone-800 block mb-1">
-                      {t('location.state') || 'State'} *
-                    </label>
-                    <select
-                      value={formData.state}
-                      onChange={(e) => setFormData({ ...formData, state: e.target.value })}
-                      className="w-full text-xs font-semibold px-2 py-2.5 bg-surface-off border border-stone-200 rounded-xl focus:outline-none focus:border-brand-green"
-                    >
-                      {SITE_CONFIG.indianStates.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
-                    {formErrors.state && <p className="text-[10px] text-red-500 font-medium mt-0.5">{formErrors.state}</p>}
-                  </div>
-                </div>
-
-                {/* Address Type Tag Selector */}
+                {/* 6. ADDRESS TYPE TAG */}
                 <div>
                   <label className="text-[11px] font-bold text-stone-800 block mb-1">
                     {t('location.addressType')}
@@ -861,11 +741,11 @@ export default function LocationModal({
                   </div>
                 </div>
 
-                {/* Buttons */}
+                {/* Submit Buttons */}
                 <div className="pt-2 flex gap-2">
                   <button
                     type="button"
-                    onClick={() => setViewMode('list')}
+                    onClick={onClose}
                     className="flex-1 py-3 rounded-2xl border border-stone-200 text-xs font-bold text-stone-600 hover:bg-stone-50 transition-colors"
                   >
                     {t('common.cancel')}
@@ -874,10 +754,112 @@ export default function LocationModal({
                     type="submit"
                     className="flex-1 py-3 rounded-2xl bg-brand-green hover:bg-brand-green-hover text-white text-xs font-black shadow-sm transition-all active:scale-98"
                   >
-                    {t('location.saveAndDeliver')}
+                    {editingAddressId ? (currentLang === 'hi' ? 'पता अपडेट करें' : 'Update Address') : (currentLang === 'hi' ? 'सहेजें व डिलीवर करें' : 'Save & Deliver Here')}
                   </button>
                 </div>
               </form>
+            ) : (
+              /* ===== SAVED ADDRESSES LIST ===== */
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-black uppercase tracking-wider text-stone-900">
+                    {currentLang === 'hi' ? 'सहेजे गए पते' : 'Your Saved Addresses'}
+                  </h4>
+                  <button
+                    onClick={() => {
+                      setEditingAddressId(null);
+                      setViewMode('form');
+                    }}
+                    className="text-xs font-black text-brand-green hover:underline flex items-center gap-1 bg-brand-green-light px-2.5 py-1 rounded-lg"
+                  >
+                    <Plus className="w-3.5 h-3.5 stroke-[3]" />
+                    <span>{t('location.addNewAddress')}</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {savedAddresses.map((addr) => {
+                    const isSelected =
+                      selectedLocation?.pincode === addr.pincode &&
+                      (selectedLocation?.sub?.includes(addr.street) ||
+                        selectedLocation?.name?.includes(addr.city));
+
+                    return (
+                      <div
+                        key={addr.id}
+                        onClick={() => handleSelectSavedAddress(addr)}
+                        className={`p-3.5 rounded-2xl border text-left cursor-pointer transition-all flex items-start justify-between gap-3 ${
+                          isSelected
+                            ? 'border-brand-green bg-brand-green-light/40 shadow-xs ring-1 ring-brand-green/30'
+                            : 'border-stone-200 hover:border-stone-300 hover:bg-stone-50'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-xl bg-white border border-stone-200 flex items-center justify-center flex-shrink-0 mt-0.5 text-stone-700">
+                            {addr.type === 'Work' || addr.type === 'Shop' ? (
+                              <Briefcase className="w-4 h-4 text-stone-700" />
+                            ) : (
+                              <Home className="w-4 h-4 text-brand-green" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-black text-stone-900">
+                                {addr.type || 'Home'}
+                              </span>
+                              {addr.name && (
+                                <span className="text-[11px] text-stone-600 font-bold">
+                                  • {addr.name}
+                                </span>
+                              )}
+                              {addr.isDefault && (
+                                <span className="text-[9px] font-black uppercase text-brand-green bg-white px-1.5 py-0.5 rounded border border-brand-green/30">
+                                  Default
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-stone-600 line-clamp-2 mt-1 leading-snug">
+                              {addr.houseNo ? addr.houseNo + ', ' : ''}
+                              {addr.street}
+                              {addr.landmark ? `, Near ${addr.landmark}` : ''}, {addr.city}, {addr.state} - {addr.pincode}
+                            </p>
+                            {addr.phone && (
+                              <p className="text-[11px] text-stone-500 font-mono mt-1 flex items-center gap-1">
+                                <Phone className="w-3 h-3 text-stone-400" />
+                                <span>+91 {addr.phone}</span>
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          <button
+                            onClick={(e) => handleOpenEdit(addr, e)}
+                            className="p-1.5 text-stone-500 hover:text-stone-900 hover:bg-white rounded-lg border border-transparent hover:border-stone-200 transition-all"
+                            title="Edit address"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          {savedAddresses.length > 1 && (
+                            <button
+                              onClick={(e) => handleDeleteAddress(addr.id, e)}
+                              className="p-1.5 text-stone-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors"
+                              title="Delete address"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {isSelected && (
+                            <span className="w-6 h-6 rounded-full bg-brand-green text-white flex items-center justify-center shadow-xs">
+                              <Check className="w-3.5 h-3.5 stroke-[3]" />
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </div>
         </motion.div>
